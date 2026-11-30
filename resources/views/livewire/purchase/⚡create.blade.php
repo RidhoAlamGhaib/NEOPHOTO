@@ -9,8 +9,6 @@ use App\Models\OrderItemAddon;
 use SweetAlert2\Laravel\Traits\WithSweetAlert;
 use SweetAlert2\Laravel\Swal;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Validate;
 use Carbon\Carbon;
@@ -39,6 +37,9 @@ new class extends Component
     public $couponchck = '';
     public bool $isProcessing = false;
     public bool $paymentFailed = false;
+
+    /** Kode sentinel buat item printType 111 (gratis), bukan kode cetak beneran. */
+    private const FREE_CODE = '000000000';
 
     private const HOLIDAY_TEST_MODE = false;
 
@@ -668,116 +669,50 @@ new class extends Component
             return false;
         }
 
-        $orders = [];
+        $issued = [];
+
         foreach ($cartItems as $item) {
             if ((int) $item->printType === 111) {
-                $item->code = '000000000';
+                $item->code = self::FREE_CODE;
                 $item->save();
                 continue;
             }
 
-            $orders[] = [
-                'OrderId' => $item->id,
-                'type'    => $item->printType,
-                'count'   => in_array((int) $item->product_id, [11, 12], true)
-                    ? $item->printCount + 1
-                    : $item->printCount,
-                'kode'    => 'FREE',
-            ];
-        }
-
-        if ($orders === []) {
-            return true;
-        }
-
-        $servers = [
-            'http://MainServer.neophotoindonesia.my.id/generate',
-            'http://blokmhighmerah.neophotoindonesia.my.id/generate',
-        ];
-
-        // Per order: coba tiap server sampe dapet kupon. Log tiap gagal.
-        $generatedCodes = [];
-
-        foreach ($orders as $order) {
-            $code = null;
-
-            foreach ($servers as $server) {
-                Log::info('puppet(): connecting to generate server', [
-                    'server'   => $server,
-                    'order_id' => $order['OrderId'],
-                ]);
-
-                try {
-                    $response = Http::connectTimeout(10)->timeout(90)->post($server, ['orders' => [$order]]);
-                } catch (\Exception $e) {
-                    Log::warning('puppet(): generate server unreachable', [
-                        'server'   => $server,
-                        'order_id' => $order['OrderId'],
-                        'error'    => $e->getMessage(),
-                    ]);
-                    continue;
-                }
-
-                if (!$response->successful()) {
-                    Log::warning('puppet(): generate server returned non-2xx', [
-                        'server' => $server,
-                        'status' => $response->status(),
-                        'body'   => mb_substr($response->body(), 0, 500),
-                    ]);
-                    continue;
-                }
-
-                $responseData = $response->json();
-                $results = is_array($responseData) && array_is_list($responseData)
-                    ? $responseData
-                    : [$responseData];
-
-                foreach ($results as $result) {
-                    if (is_array($result) && !empty($result['kupon'])) {
-                        $code = (string) $result['kupon'];
-                        break;
-                    }
-                }
-
-                if ($code !== null) {
-                    Log::info('puppet(): code generated', [
-                        'server'   => $server,
-                        'order_id' => $order['OrderId'],
-                    ]);
-                    break;
-                }
-
-                Log::warning('puppet(): generate server responded without kupon', [
-                    'server'   => $server,
-                    'order_id' => $order['OrderId'],
-                ]);
-            }
+            $code = self::generateUniqueCode($issued);
 
             if ($code === null) {
-                Log::error('puppet(): code generation failed on all servers', [
-                    'order_id' => $order['OrderId'],
-                    'servers'  => $servers,
-                ]);
-
                 return false;
             }
 
-            $generatedCodes[$order['OrderId']] = $code;
-        }
-
-        if (count($generatedCodes) !== count($orders)) {
-            return false;
-        }
-
-        foreach ($generatedCodes as $itemId => $code) {
-            $item = $cartItems->firstWhere('id', $itemId);
-            if ($item) {
-                $item->code = $code;
-                $item->save();
-            }
+            $issued[] = $code;
+            $item->code = $code;
+            $item->save();
         }
 
         return true;
+    }
+
+    /**
+     * Kode transaksi 9 digit, unik terhadap order_items.code dan terhadap
+     * kode lain yang baru dibuat di batch yang sama (belum tersimpan).
+     *
+     * @param  array<int, string>  $issued
+     */
+    private static function generateUniqueCode(array $issued): ?string
+    {
+        for ($attempt = 0; $attempt < 25; $attempt++) {
+            $code = str_pad((string) random_int(1, 999999999), 9, '0', STR_PAD_LEFT);
+
+            if ($code === self::FREE_CODE || in_array($code, $issued, true)) {
+                continue;
+            }
+
+            if (! OrderItem::where('code', $code)->exists()) {
+                return $code;
+            }
+        }
+
+        return null;
     }
 
     public function mount($id)
@@ -829,8 +764,7 @@ new class extends Component
             // so we restore the original base printCount for each item.
             foreach ($addons as $addon) {
                 if (in_array($addon->addon_id, [6, 7])) {
-                    $perUnit = ($item->product_id == 1) ? 1 : 1;
-                    $item->printCount -= $perUnit * (int) $addon->qty;
+                    $item->printCount -= (int) $addon->qty;
                 }
             }
             $item->save();
@@ -860,7 +794,7 @@ new class extends Component
 
         if ($addon) {
             if ($affectsPrint) {
-                $orderItem->printCount += ($orderItem->product_id == 1) ? 1 : 1;
+                $orderItem->printCount += 1;
                 $orderItem->save();
             }
             $addon->qty += 1;
@@ -873,7 +807,7 @@ new class extends Component
             ]);
 
             if ($affectsPrint) {
-                $orderItem->printCount += ($orderItem->product_id == 1) ? 1 : 1;
+                $orderItem->printCount += 1;
                 $orderItem->save();
             }
             $newAddon->qty += 1;
@@ -921,7 +855,7 @@ new class extends Component
         );
 
         if (in_array($addonId, [6, 7])) {
-            $orderItem->printCount += ($orderItem->product_id == 1) ? 1 : 1;
+            $orderItem->printCount += 1;
             $orderItem->save();
         }
 
@@ -955,7 +889,7 @@ new class extends Component
         }
 
         if (in_array($addon->addon_id, [6, 7])) {
-            $orderItem->printCount -= ($orderItem->product_id == 1) ? 1: 1;
+            $orderItem->printCount -= 1;
             $orderItem->save();
         }
 

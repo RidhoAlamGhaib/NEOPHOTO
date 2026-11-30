@@ -60,12 +60,12 @@ test('b1g1 keeps its selected free product when adding another unit', function (
     expect(OrderItem::where('order_id', $this->order->id)->where('product_id', 14)->where('printType', '101')->count())->toBe(0);
 });
 
-test('b1g1 free standar 2 lembar prints two sheets', function () {
+test('b1g1 free standar 2 lembar prints a single sheet like any other product', function () {
     Livewire::test('cart.⚡cart-create')
         ->set('b1g1FreeProductId', 1)
         ->call('toggleProduct', 14);
 
-    $this->assertDatabaseHas('order_items', ['order_id' => $this->order->id, 'product_id' => 14, 'printType' => '101', 'printCount' => 2]);
+    $this->assertDatabaseHas('order_items', ['order_id' => $this->order->id, 'product_id' => 14, 'printType' => '101', 'printCount' => 1]);
 });
 
 test('b1g1 rejects a free product outside standar 1-3 and falls back to standar 2 lembar', function () {
@@ -73,7 +73,7 @@ test('b1g1 rejects a free product outside standar 1-3 and falls back to standar 
         ->set('b1g1FreeProductId', 4)
         ->call('toggleProduct', 14);
 
-    $this->assertDatabaseHas('order_items', ['order_id' => $this->order->id, 'product_id' => 14, 'printType' => '101', 'printCount' => 2]);
+    $this->assertDatabaseHas('order_items', ['order_id' => $this->order->id, 'product_id' => 14, 'printType' => '101', 'printCount' => 1]);
     $this->assertDatabaseMissing('order_items', ['order_id' => $this->order->id, 'product_id' => 14, 'printType' => '104', 'printCount' => 2]);
 });
 
