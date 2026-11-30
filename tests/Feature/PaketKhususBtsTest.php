@@ -3,10 +3,9 @@
 use App\Models\customer;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\Product;
+use App\Models\product;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
@@ -21,11 +20,11 @@ beforeEach(function () {
         $table->unsignedInteger('printCount')->nullable();
     });
 
-    Product::create(['id' => 1, 'name' => 'Standar 2 Lembar', 'type' => '101', 'price' => '50000']);
-    Product::create(['id' => 2, 'name' => 'Standar 4 Foto', 'type' => '103', 'price' => '45000']);
-    Product::create(['id' => 3, 'name' => 'Standar 6 Foto', 'type' => '105', 'price' => '45000']);
-    Product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
-    Product::create(['id' => 13, 'name' => 'ID / VISA', 'type' => '111', 'price' => '45000']);
+    product::create(['id' => 1, 'name' => 'Standar 2 Lembar', 'type' => '101', 'price' => '50000']);
+    product::create(['id' => 2, 'name' => 'Standar 4 Foto', 'type' => '103', 'price' => '45000']);
+    product::create(['id' => 3, 'name' => 'Standar 6 Foto', 'type' => '105', 'price' => '45000']);
+    product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
+    product::create(['id' => 13, 'name' => 'ID / VISA', 'type' => '111', 'price' => '45000']);
 
     $customer = customer::create(['name' => 'BTS Test', 'telp' => '08123456789']);
     $this->order = Order::create([
@@ -33,7 +32,7 @@ beforeEach(function () {
         'order-UC' => 'bts-test',
     ]);
 
-    $this->btsProduct = Product::where('type', '107')->firstOrFail();
+    $this->btsProduct = product::where('type', '107')->firstOrFail();
 });
 
 test('BTS package generates one code for the selected product', function () {
@@ -57,13 +56,13 @@ test('BTS package generates one code for the selected product', function () {
     expect((string) $item->printType)->toBe('105');
     expect((int) $item->printCount)->toBe(1);
 
+    // Kode dibuat di website sendiri, bukan dari generate server.
     Http::preventStrayRequests();
-    Http::fake(fn () => Http::response([['idx' => 999, 'kupon' => 'BTS123']]));
 
     expect(Livewire::new('purchase.⚡create')->puppet($this->order->id))->toBeTrue();
 
-    Http::assertSent(fn (Request $request): bool => $request->data()['orders'][0]['type'] === '105');
-    $this->assertDatabaseHas('order_items', ['id' => $item->id, 'code' => 'BTS123']);
+    expect(Http::recorded())->toHaveCount(0);
+    expect($item->fresh()->code)->toMatch('/^\d{9}$/');
 
     $this->actingAs(User::factory()->create(['outlet' => 'Neo Soho']));
 
@@ -75,7 +74,7 @@ test('BTS package generates one code for the selected product', function () {
         ->toBe(50000.0);
 });
 
-test('BTS package preserves the two-print count for Standar 2 Lembar', function () {
+test('BTS package prints Standar 2 Lembar once, like any other product', function () {
     Livewire::test('cart.⚡cart-create')
         ->set('btsProductId', 1)
         ->call('toggleProduct', $this->btsProduct->id)
@@ -86,7 +85,7 @@ test('BTS package preserves the two-print count for Standar 2 Lembar', function 
         'order_id' => $this->order->id,
         'product_id' => $this->btsProduct->id,
         'printType' => '101',
-        'printCount' => 2,
+        'printCount' => 1,
     ]);
 
     expect(OrderItem::where('order_id', $this->order->id)->count())->toBe(1);

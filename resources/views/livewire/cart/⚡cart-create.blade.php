@@ -139,7 +139,7 @@ new class extends Component
             'order_id'   => $this->order->id,
             'product_id' => $productId,
             'printType'  => $type,
-            'printCount' => $productId == 1 ? 2 : 1,
+            'printCount' => 1,
         ]);
     }
 
