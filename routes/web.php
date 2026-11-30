@@ -8,6 +8,7 @@ use App\Http\Controllers\MemberController;
 use App\Http\Controllers\ProductController;
 use App\Http\Middleware\EnsureDashboardAccess;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\BoothRemoteController;
 
 // Route::get('/', [Controller::class, 'index']);
 Route::get('/store', [ProductController::class, 'view'])->name('store')->middleware('auth');
@@ -61,5 +62,19 @@ Route::post('/booth/session', [BoothController::class, 'session'])->middleware('
 Route::post('/booth/promo', [BoothController::class, 'promo'])->middleware('throttle:60,1');
 Route::post('/booth/coupon', [BoothController::class, 'coupon'])->middleware('throttle:60,1');
 Route::post('/booth/coupon/use', [BoothController::class, 'couponUse'])->middleware('throttle:60,1');
+
+$rk = '[A-Za-z0-9_-]{24,64}';
+Route::post('/booth/remote/open', [BoothRemoteController::class, 'open'])->middleware('throttle:60,1,rm-open');
+Route::post('/booth/remote/sync', [BoothRemoteController::class, 'sync'])->middleware('throttle:900,1,rm-sync');
+Route::post('/booth/remote/close', [BoothRemoteController::class, 'close'])->middleware('throttle:60,1,rm-close');
+Route::get('/r/{key}', [BoothRemoteController::class, 'page'])->where('key', $rk)
+    ->middleware('throttle:120,1,rm-page');
+Route::get('/r/{key}/state', [BoothRemoteController::class, 'state'])->where('key', $rk)
+    ->middleware('throttle:900,1,rm-state');
+Route::post('/r/{key}/cmd', [BoothRemoteController::class, 'cmd'])->where('key', $rk)
+    ->middleware('throttle:180,1,rm-cmd');
+Route::get('/r/{key}/photo/{n}', [BoothRemoteController::class, 'photo'])->where('key', $rk)
+    ->whereNumber('n')->middleware('throttle:900,1,rm-photo');
+
 
 require __DIR__.'/settings.php';
