@@ -668,12 +668,14 @@ new class extends Component
         }
 
         $generator = app(TransactionCodeGenerator::class);
+        $codes  = [];
         $issued = [];
 
+        // Semua kode dibikin dulu. Kalau ada satu saja yang gagal, tidak ada
+        // yang ditulis, supaya order tidak setengah jadi dan kasir bisa ulang.
         foreach ($cartItems as $item) {
             if ((int) $item->printType === 111) {
-                $item->code = TransactionCodeGenerator::FREE_CODE;
-                $item->save();
+                $codes[$item->id] = TransactionCodeGenerator::FREE_CODE;
                 continue;
             }
 
@@ -683,8 +685,12 @@ new class extends Component
                 return false;
             }
 
-            $issued[] = $code;
-            $item->code = $code;
+            $issued[]         = $code;
+            $codes[$item->id] = $code;
+        }
+
+        foreach ($cartItems as $item) {
+            $item->code = $codes[$item->id];
             $item->save();
         }
 
