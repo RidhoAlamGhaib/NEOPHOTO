@@ -829,7 +829,7 @@ new class extends Component
             // so we restore the original base printCount for each item.
             foreach ($addons as $addon) {
                 if (in_array($addon->addon_id, [6, 7])) {
-                    $perUnit = ($item->product_id == 1) ? 2 : 1;
+                    $perUnit = ($item->product_id == 1) ? 1 : 1;
                     $item->printCount -= $perUnit * (int) $addon->qty;
                 }
             }
@@ -860,7 +860,7 @@ new class extends Component
 
         if ($addon) {
             if ($affectsPrint) {
-                $orderItem->printCount += ($orderItem->product_id == 1) ? 2 : 1;
+                $orderItem->printCount += ($orderItem->product_id == 1) ? 1 : 1;
                 $orderItem->save();
             }
             $addon->qty += 1;
@@ -873,7 +873,7 @@ new class extends Component
             ]);
 
             if ($affectsPrint) {
-                $orderItem->printCount += ($orderItem->product_id == 1) ? 2 : 1;
+                $orderItem->printCount += ($orderItem->product_id == 1) ? 1 : 1;
                 $orderItem->save();
             }
             $newAddon->qty += 1;
@@ -921,7 +921,7 @@ new class extends Component
         );
 
         if (in_array($addonId, [6, 7])) {
-            $orderItem->printCount += ($orderItem->product_id == 1) ? 2 : 1;
+            $orderItem->printCount += ($orderItem->product_id == 1) ? 1 : 1;
             $orderItem->save();
         }
 
@@ -955,7 +955,7 @@ new class extends Component
         }
 
         if (in_array($addon->addon_id, [6, 7])) {
-            $orderItem->printCount -= ($orderItem->product_id == 1) ? 2 : 1;
+            $orderItem->printCount -= ($orderItem->product_id == 1) ? 1: 1;
             $orderItem->save();
         }
 

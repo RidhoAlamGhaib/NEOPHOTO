@@ -108,7 +108,7 @@ new class extends Component
                 'order_id'   => $this->order->id,
                 'product_id' => $productId,
                 'printType'  => (int) $freeProduct->type,
-                'printCount' => (int) $freeProduct->id === 1 ? 2 : 1,
+                'printCount' => (int) $freeProduct->id === 1 ? 1 : 1,
             ]);
 
             return;
@@ -127,7 +127,7 @@ new class extends Component
                 'order_id'   => $this->order->id,
                 'product_id' => $productId,
                 'printType'  => $selectedProduct->type,
-                'printCount' => (int) $selectedProduct->id === 1 ? 2 : 1,
+                'printCount' => (int) $selectedProduct->id === 1 ? 1 : 1,
             ]);
 
             return;
