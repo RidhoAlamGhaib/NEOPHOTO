@@ -6,6 +6,7 @@ use App\Models\OrderItem;
 use App\Models\customer;
 use App\Models\CustomerMembership;
 use App\Models\OrderItemAddon;
+use App\Services\TransactionCodeGenerator;
 use SweetAlert2\Laravel\Traits\WithSweetAlert;
 use SweetAlert2\Laravel\Swal;
 use Illuminate\Support\Facades\DB;
@@ -37,9 +38,6 @@ new class extends Component
     public $couponchck = '';
     public bool $isProcessing = false;
     public bool $paymentFailed = false;
-
-    /** Kode sentinel buat item printType 111 (gratis), bukan kode cetak beneran. */
-    private const FREE_CODE = '000000000';
 
     private const HOLIDAY_TEST_MODE = false;
 
@@ -669,16 +667,17 @@ new class extends Component
             return false;
         }
 
+        $generator = app(TransactionCodeGenerator::class);
         $issued = [];
 
         foreach ($cartItems as $item) {
             if ((int) $item->printType === 111) {
-                $item->code = self::FREE_CODE;
+                $item->code = TransactionCodeGenerator::FREE_CODE;
                 $item->save();
                 continue;
             }
 
-            $code = self::generateUniqueCode($issued);
+            $code = $generator->generate($issued);
 
             if ($code === null) {
                 return false;
@@ -690,29 +689,6 @@ new class extends Component
         }
 
         return true;
-    }
-
-    /**
-     * Kode transaksi 9 digit, unik terhadap order_items.code dan terhadap
-     * kode lain yang baru dibuat di batch yang sama (belum tersimpan).
-     *
-     * @param  array<int, string>  $issued
-     */
-    private static function generateUniqueCode(array $issued): ?string
-    {
-        for ($attempt = 0; $attempt < 25; $attempt++) {
-            $code = str_pad((string) random_int(1, 999999999), 9, '0', STR_PAD_LEFT);
-
-            if ($code === self::FREE_CODE || in_array($code, $issued, true)) {
-                continue;
-            }
-
-            if (! OrderItem::where('code', $code)->exists()) {
-                return $code;
-            }
-        }
-
-        return null;
     }
 
     public function mount($id)

@@ -13,6 +13,8 @@ use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 use Livewire\WithPagination;
 use App\Services\MarketingDashboardAnalytics;
+use App\Services\TransactionCodeGenerator;
+use Illuminate\Support\Facades\DB;
 // use Livewire\WithFileDownloads;
 
 new class extends Component
@@ -32,11 +34,13 @@ new class extends Component
     public array $manualGeneratedCodes = [];
     public string $manualGenerationMessage = '';
 
-    private const GENERATION_SERVERS = [
-        'http://MainServer.neophotoindonesia.my.id/generate',
-        'http://api.neophotoindonesia.my.id/generate',
-        'http://sohomain.neophotoindonesia.my.id/generate',
-    ];
+    /**
+     * Status order penampung kode manual. Sengaja bukan 'paid' supaya tidak
+     * ikut terhitung di laporan penjualan, tapi booth tetap menerimanya.
+     */
+    private const MANUAL_ORDER_STATUS = 'manual';
+
+    private const MANUAL_CUSTOMER_PHONE = '-manual-code-';
 
     public float  $sales          = 0;
     public float  $salesGrowth    = 0;
@@ -181,50 +185,67 @@ new class extends Component
 
         $this->manualGeneratedCodes = [];
         $this->manualGenerationMessage = '';
-        $requestId = random_int(1_000_000_000, 2_147_483_647);
-        $payload = [
-            'OrderId' => $requestId,
-            'type' => $validated['manualGenerationType'],
-            'count' => (int) $validated['manualGenerationCount'],
-            'kode' => 'FREE',
-        ];
 
-        foreach (self::GENERATION_SERVERS as $server) {
-            try {
-                $response = Http::connectTimeout(10)
-                    ->timeout(90)
-                    ->post($server, ['orders' => [$payload]]);
-            } catch (\Exception $e) {
-                report($e);
-                continue;
-            }
+        $product = product::where('type', $validated['manualGenerationType'])->first();
 
-            if (!$response->successful()) {
-                continue;
-            }
+        if (! $product) {
+            $this->manualGenerationMessage = 'Tidak ada produk dengan print type tersebut.';
 
-            $responseData = $response->json();
-            $results = is_array($responseData) && array_is_list($responseData)
-                ? $responseData
-                : [$responseData];
-
-            foreach ($results as $result) {
-                if (
-                    is_array($result)
-                    && (int) ($result['idx'] ?? 0) === $requestId
-                    && !empty($result['kupon'])
-                ) {
-                    $this->manualGeneratedCodes[] = (string) $result['kupon'];
-                }
-            }
-
-            if ($this->manualGeneratedCodes) {
-                $this->manualGenerationMessage = 'Code generated successfully. It is not attached to an order.';
-                return;
-            }
+            return;
         }
 
-        $this->manualGenerationMessage = 'Could not get a code from the generation servers. Please try again.';
+        $code = app(TransactionCodeGenerator::class)->generate();
+
+        if ($code === null) {
+            $this->manualGenerationMessage = 'Gagal membuat kode unik. Coba lagi.';
+
+            return;
+        }
+
+        DB::transaction(function () use ($product, $validated, $code): void {
+            $orderId = DB::table('orders')->insertGetId([
+                'customer_id' => $this->manualCodeCustomerId(),
+                'status'      => self::MANUAL_ORDER_STATUS,
+                'order-UC'    => 'manual-' . now()->format('YmdHis') . '-' . $code,
+                'outlet'      => auth()->user()->outlet,
+                'total'       => '0',
+                'created_at'  => now(),
+                'updated_at'  => now(),
+            ]);
+
+            DB::table('order_items')->insert([
+                'order_id'   => $orderId,
+                'product_id' => $product->id,
+                'printType'  => $validated['manualGenerationType'],
+                'printCount' => (int) $validated['manualGenerationCount'],
+                'code'       => $code,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        $this->manualGeneratedCodes = [$code];
+        $this->manualGenerationMessage = 'Kode berhasil dibuat dan langsung bisa dipakai di booth.';
+    }
+
+    /**
+     * Customer penampung buat order kode manual, dipakai ulang biar tidak
+     * bikin baris customer baru tiap kali kode dibuat.
+     */
+    private function manualCodeCustomerId(): int
+    {
+        $existing = DB::table('customers')->where('telp', self::MANUAL_CUSTOMER_PHONE)->value('id');
+
+        if ($existing) {
+            return (int) $existing;
+        }
+
+        return (int) DB::table('customers')->insertGetId([
+            'name'       => 'Manual Code',
+            'telp'       => self::MANUAL_CUSTOMER_PHONE,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     public function updatedSearchCustomer(): void { $this->resetPage(); $this->loadData(); $this->computeSummary(); }
