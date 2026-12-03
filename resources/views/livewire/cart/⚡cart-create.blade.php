@@ -89,6 +89,12 @@ new class extends Component
         ->pluck('product_id')
         ->toArray();
 }
+    // Jumlah lembar standar per produk (config services.booth.default_prints): BigRoom = 2.
+    private function basePrints(int $productId): int
+    {
+        return max(1, (int) (config('services.booth.default_prints', [])[$productId] ?? 1));
+    }
+
     // Bikin baris order_item buat 1 unit produk. B1G1 jadi 2 baris sekaligus.
     private function createProductLines(int $productId): void
     {
@@ -108,7 +114,7 @@ new class extends Component
                 'order_id'   => $this->order->id,
                 'product_id' => $productId,
                 'printType'  => (int) $freeProduct->type,
-                'printCount' => (int) $freeProduct->id === 1 ? 1 : 1,
+                'printCount' => $this->basePrints((int) $freeProduct->id),
             ]);
 
             return;
@@ -127,7 +133,7 @@ new class extends Component
                 'order_id'   => $this->order->id,
                 'product_id' => $productId,
                 'printType'  => $selectedProduct->type,
-                'printCount' => (int) $selectedProduct->id === 1 ? 1 : 1,
+                'printCount' => $this->basePrints((int) $selectedProduct->id),
             ]);
 
             return;
@@ -139,7 +145,7 @@ new class extends Component
             'order_id'   => $this->order->id,
             'product_id' => $productId,
             'printType'  => $type,
-            'printCount' => 1,
+            'printCount' => $this->basePrints($productId),
         ]);
     }
 
