@@ -41,6 +41,8 @@ Route::post('/members/profile/edit', [MemberController::class, 'updateProfilePic
     ->name('members.profile.update');
 Route::view('/about', 'about')->name('about');
 Route::get('/frames', [FrameCatalogController::class, 'index'])->name('frames')->middleware('throttle:60,1,frames');
+Route::get('/dashboard/frames-check', [FrameCatalogController::class, 'check'])->name('frames.check')
+    ->middleware(['auth', EnsureDashboardAccess::class, 'throttle:20,1,frames-check']);
 Route::get('/db', function () {
     return redirect('https://docs.google.com/spreadsheets/d/1q6eQ7FPGr89_bXqp8Kf_ra1E_1omKGfd/edit?gid=512633841#gid=512633841');
 })->middleware('auth');
