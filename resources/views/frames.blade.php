@@ -30,7 +30,13 @@
     .hero h1{margin:14px 0 8px;color:var(--dark);font-family:'Fredoka One','Nunito',system-ui,sans-serif;font-size:clamp(30px,5.5vw,56px);line-height:1.05}
     .hero h1 span{color:var(--pink)}
     .hero p{max-width:620px;margin:0;color:var(--muted);font-size:16px;line-height:1.65}
-    .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;padding-top:22px}
+    .chips{position:sticky;top:64px;z-index:5;display:flex;gap:8px;overflow-x:auto;padding:12px 0;background:#fff}
+    .chips a{flex:none;padding:7px 14px;border:1px solid var(--border);border-radius:99px;font-size:13px;font-weight:800;white-space:nowrap}
+    .chips a:hover{border-color:var(--pink);color:var(--pink-dark)}
+    .pack{padding-top:18px;scroll-margin-top:120px}
+    .pack h2{margin:0;color:var(--dark);font-family:'Fredoka One','Nunito',system-ui,sans-serif;font-size:24px;line-height:1.2}
+    .pack h2 small{margin-left:6px;color:var(--muted);font-family:'Nunito',system-ui,sans-serif;font-size:14px;font-weight:800}
+    .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;padding-top:12px}
     @media (min-width:768px){.grid{grid-template-columns:repeat(3,1fr);gap:16px}}
     @media (min-width:992px){.grid{grid-template-columns:repeat(4,1fr)}}
     .card{padding:10px;border:1px solid var(--border);border-radius:16px;background:#fff}
@@ -67,8 +73,8 @@
     <div class="wrap">
       <span class="tag">KATALOG FRAME</span>
       <h1>Pilih frame favoritmu <span>sebelum datang</span></h1>
-      @if (count($frames) > 0)
-        <p>{{ count($frames) }} frame siap dipakai di booth. Label <b>BARU</b> = frame yang masuk dalam {{ $newDays }} hari terakhir. Daftar ini ikut berubah sendiri setiap ada frame baru.</p>
+      @if ($count > 0)
+        <p>{{ $count }} frame siap dipakai di booth, dikelompokkan per paket. Label <b>BARU</b> = frame yang masuk dalam {{ $newDays }} hari terakhir. Daftar ini ikut berubah sendiri setiap ada frame baru.</p>
       @else
         <p>Lihat frame yang bisa kamu pilih di photobooth Neo Photo.</p>
       @endif
@@ -76,24 +82,37 @@
   </section>
 
   <div class="wrap">
-    @if ($frames === [])
+    @if ($sections === [])
       <div class="empty">Katalog frame sedang diperbarui. Cek lagi sebentar ya, Kak!</div>
     @else
-      <div class="grid">
-        @foreach ($frames as $frame)
-          <div class="card">
-            <div class="pic">
-              <img src="{{ $frame['image'] }}" srcset="{{ $frame['srcset'] }}"
-                   sizes="(min-width: 992px) 280px, (min-width: 768px) 33vw, 50vw"
-                   width="360" height="540" alt="Frame {{ $frame['name'] }}"
-                   @if ($loop->index < 4) loading="eager" fetchpriority="high" @else loading="lazy" @endif
-                   decoding="async" referrerpolicy="no-referrer"
-                   onerror="this.onerror=null;this.removeAttribute('srcset');this.src='{{ $frame['fallback'] }}'"/>
-            </div>
-            <p class="name">{{ $frame['name'] }}@if ($frame['new'])<span class="badge-new">BARU</span>@endif</p>
+      @if (count($sections) > 1)
+        <nav class="chips" aria-label="Paket">
+          @foreach ($sections as $section)
+            <a href="#{{ $section['slug'] }}">{{ $section['title'] }}</a>
+          @endforeach
+        </nav>
+      @endif
+      @php($shown = 0)
+      @foreach ($sections as $section)
+        <section class="pack" id="{{ $section['slug'] }}">
+          <h2>{{ $section['title'] }} <small>{{ count($section['frames']) }} frame</small></h2>
+          <div class="grid">
+            @foreach ($section['frames'] as $frame)
+              <div class="card">
+                <div class="pic">
+                  <img src="{{ $frame['image'] }}" srcset="{{ $frame['srcset'] }}"
+                       sizes="(min-width: 992px) 280px, (min-width: 768px) 33vw, 50vw"
+                       width="360" height="540" alt="Frame {{ $frame['name'] }}"
+                       @if ($shown++ < 4) loading="eager" fetchpriority="high" @else loading="lazy" @endif
+                       decoding="async" referrerpolicy="no-referrer"
+                       onerror="this.onerror=null;this.removeAttribute('srcset');this.src='{{ $frame['fallback'] }}'"/>
+                </div>
+                <p class="name">{{ $frame['name'] }}@if ($frame['new'])<span class="badge-new">BARU</span>@endif</p>
+              </div>
+            @endforeach
           </div>
-        @endforeach
-      </div>
+        </section>
+      @endforeach
     @endif
 
     <div class="note">

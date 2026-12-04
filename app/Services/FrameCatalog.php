@@ -20,9 +20,9 @@ class FrameCatalog
 
     private const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
-    private const CACHE_KEY = 'frame_catalog_v3';
+    private const CACHE_KEY = 'frame_catalog_v4';
 
-    private const LAST_GOOD_KEY = 'frame_catalog_last_good';
+    private const LAST_GOOD_KEY = 'frame_catalog_last_good_v2';
 
     private const ERROR_KEY = 'frame_catalog_last_error';
 
@@ -32,11 +32,12 @@ class FrameCatalog
     }
 
     /**
-     * Every frame in the folder and its sub-folders, newest first.
+     * The frames per Drive sub-folder (its name is the product type, e.g. "101"),
+     * newest frame first in each; frames loose in the main folder come last as "".
      *
-     * @return array<int, array{id: string, name: string, image: string, srcset: string, fallback: string, new: bool}>
+     * @return array<int, array{folder: string, frames: array<int, array{id: string, name: string, image: string, srcset: string, fallback: string, new: bool}>}>
      */
-    public function frames(): array
+    public function groups(): array
     {
         if (! $this->configured()) {
             return [];
@@ -56,7 +57,7 @@ class FrameCatalog
     /**
      * The list from Drive; when Drive fails, the last list that worked.
      *
-     * @return array<int, array{id: string, name: string, image: string, srcset: string, fallback: string, new: bool}>
+     * @return array<int, array{folder: string, frames: array<int, array{id: string, name: string, image: string, srcset: string, fallback: string, new: bool}>}>
      */
     private function fetchOrLastGood(): array
     {
@@ -98,7 +99,7 @@ class FrameCatalog
             'key' => $this->mask($this->apiKey()),
             'config_cached' => app()->configurationIsCached(),
             'last_error' => Cache::get(self::ERROR_KEY),
-            'shown' => count((array) Cache::get(self::LAST_GOOD_KEY, [])),
+            'shown' => self::countFrames((array) Cache::get(self::LAST_GOOD_KEY, [])),
             'live' => null,
             'ok' => false,
         ];
@@ -159,7 +160,7 @@ class FrameCatalog
                 Cache::forget(self::CACHE_KEY);
                 Cache::forget('illuminate:cache:flexible:created:'.self::CACHE_KEY);
                 Cache::forget(self::ERROR_KEY);
-                $out['shown'] = count($this->frames());
+                $out['shown'] = self::countFrames($this->groups());
                 $out['ok'] = $out['shown'] > 0;
                 $out['hint'] = $out['ok']
                     ? 'Beres. Daftar frame sudah diperbarui, halaman Katalog Frame sudah menampilkan '.$out['shown'].' frame.'
@@ -173,30 +174,51 @@ class FrameCatalog
     }
 
     /**
-     * @return array<int, array{id: string, name: string, image: string, srcset: string, fallback: string, new: bool}>
+     * Total frames in groups().
+     *
+     * @param  array<int, array{folder: string, frames: array<int, array{id: string, name: string, image: string, srcset: string, fallback: string, new: bool}>}>  $groups
+     */
+    public static function countFrames(array $groups): int
+    {
+        return array_sum(array_map(fn (array $group): int => count($group['frames']), $groups));
+    }
+
+    /**
+     * @return array<int, array{folder: string, frames: array<int, array{id: string, name: string, image: string, srcset: string, fallback: string, new: bool}>}>
      */
     private function fetch(): array
     {
         $newSince = Carbon::now()->subDays(max(0, (int) config('services.frames.new_days', 14)));
-        $items = [];
+        $groups = [];
+        $loose = [];
 
         foreach ($this->children($this->folderId()) as $item) {
-            $name = (string) ($item['name'] ?? '');
+            $name = trim((string) ($item['name'] ?? ''));
             if ($name === '' || str_starts_with($name, '_')) {
                 continue;                              // "_arsip" and the like stay off the page
             }
             if (($item['mimeType'] ?? '') === self::FOLDER_MIME) {
-                array_push($items, ...$this->children((string) $item['id']));
+                $frames = $this->toFrames($this->children((string) $item['id']), $newSince);
+                if ($frames !== []) {
+                    $groups[] = ['folder' => $name, 'frames' => $frames];
+                }
             } else {
-                $items[] = $item;
+                $loose[] = $item;
             }
         }
+        $frames = $this->toFrames($loose, $newSince);
+        if ($frames !== []) {
+            $groups[] = ['folder' => '', 'frames' => $frames];
+        }
 
-        return array_map(function (array $frame): array {
-            unset($frame['created']);
+        return array_map(fn (array $group): array => [
+            'folder' => $group['folder'],
+            'frames' => array_map(function (array $frame): array {
+                unset($frame['created']);
 
-            return $frame;
-        }, $this->toFrames($items, $newSince));
+                return $frame;
+            }, $group['frames']),
+        ], $groups);
     }
 
     /**
