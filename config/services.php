@@ -19,7 +19,16 @@ return [
     ],
     'booth' => [
         'key' => env('BOOTH_API_KEY', 'test'),
-
+        // Sheets a coupon prints at least, per product id: BigRoom 4 / 6 Photos = 2.
+        'default_prints' => [11 => 2, 12 => 2],
+    ],
+    // Public frame catalog (/frames): the booths' public Drive frames folder, read with an
+    // API key restricted to the Drive API. Pictures are shown from Google, not stored here.
+    'frames' => [
+        'folder_id' => env('FRAMES_DRIVE_FOLDER_ID', ''),
+        'api_key' => env('FRAMES_DRIVE_API_KEY', ''),
+        'new_days' => (int) env('FRAMES_NEW_DAYS', 14),
+        'cache_minutes' => (int) env('FRAMES_CACHE_MINUTES', 10),
     ],
     'bca' => [
         'client_id' => env('BCA_SNAP_CLIENT_ID', ''),
