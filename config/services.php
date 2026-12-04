@@ -21,6 +21,14 @@ return [
         'key' => env('BOOTH_API_KEY', 'test'),
 
     ],
+    // Public frame catalog (/frames): the booths' public Drive frames folder, read with an
+    // API key restricted to the Drive API. Pictures are shown from Google, not stored here.
+    'frames' => [
+        'folder_id' => env('FRAMES_DRIVE_FOLDER_ID', ''),
+        'api_key' => env('FRAMES_DRIVE_API_KEY', ''),
+        'new_days' => (int) env('FRAMES_NEW_DAYS', 14),
+        'cache_minutes' => (int) env('FRAMES_CACHE_MINUTES', 10),
+    ],
     'bca' => [
         'client_id' => env('BCA_SNAP_CLIENT_ID', ''),
         'client_secret' => env('BCA_SNAP_CLIENT_SECRET', ''),

@@ -6,6 +6,7 @@ use App\Http\Controllers\BoothRemoteController;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerMembershipController;
+use App\Http\Controllers\FrameCatalogController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\ProductController;
 use App\Http\Middleware\EnsureDashboardAccess;
@@ -38,6 +39,7 @@ Route::post('/members/profile/edit', [MemberController::class, 'updateProfilePic
     ->middleware(['auth:member', 'throttle:6,1'])
     ->name('members.profile.update');
 Route::view('/about', 'about')->name('about');
+Route::get('/frames', [FrameCatalogController::class, 'index'])->name('frames')->middleware('throttle:60,1,frames');
 Route::get('/db', function () {
     return redirect('https://docs.google.com/spreadsheets/d/1q6eQ7FPGr89_bXqp8Kf_ra1E_1omKGfd/edit?gid=512633841#gid=512633841');
 })->middleware('auth');
