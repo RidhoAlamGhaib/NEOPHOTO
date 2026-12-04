@@ -6,6 +6,7 @@
   <title>Katalog Frame – Neo Photo Indonesia</title>
   <meta name="description" content="Lihat frame yang bisa kamu pilih di photobooth Neo Photo sebelum datang ke outlet."/>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.3/css/bootstrap.min.css"/>
+  <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin/>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Fredoka+One&display=swap" rel="stylesheet"/>
@@ -83,7 +84,12 @@
           <div class="col-6 col-md-4 col-lg-3">
             <div class="frame-card">
               <div class="frame-pic">
-                <img src="{{ $frame['image'] }}" alt="Frame {{ $frame['name'] }}" loading="lazy" referrerpolicy="no-referrer"/>
+                <img src="{{ $frame['image'] }}" srcset="{{ $frame['srcset'] }}"
+                     sizes="(min-width: 992px) 300px, (min-width: 768px) 33vw, 50vw"
+                     width="360" height="540" alt="Frame {{ $frame['name'] }}"
+                     @if ($loop->index < 4) loading="eager" fetchpriority="high" @else loading="lazy" @endif
+                     decoding="async" referrerpolicy="no-referrer"
+                     onerror="this.onerror=null;this.removeAttribute('srcset');this.src='{{ $frame['fallback'] }}'"/>
               </div>
               <p class="frame-name">{{ $frame['name'] }}@if ($frame['new'])<span class="badge-new">BARU</span>@endif</p>
             </div>
