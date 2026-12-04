@@ -29,6 +29,17 @@ class BoothController extends Controller
      */
     private const REDEEMABLE_STATUSES = ['paid', 'manual'];
 
+    /**
+     * Sheets a code prints at least, per product id (config services.booth.default_prints).
+     * BigRoom: two sheets as standard.
+     */
+    private static function defaultPrints(?int $productId): int
+    {
+        $map = (array) config('services.booth.default_prints', []);
+
+        return $productId !== null ? max(1, (int) ($map[$productId] ?? 1)) : 1;
+    }
+
     public function bridge()
     {
         return response()->view('booth.bridge')->header('Cache-Control', 'no-store');
@@ -122,7 +133,8 @@ class BoothController extends Controller
             'item_id' => (int) $item->id,
             'product_id' => $item->product_id !== null ? (int) $item->product_id : null,
             'print_type' => $item->printType,
-            'print_count' => (int) $item->printCount,
+            'print_count' => max((int) $item->printCount,
+                self::defaultPrints($item->product_id !== null ? (int) $item->product_id : null)),
         ]);
     }
 
@@ -159,9 +171,14 @@ class BoothController extends Controller
                 'marked' => false]);
         }
         $set = ['used_at' => Carbon::now('Asia/Jakarta')->format('Y-m-d H:i:s')];
-        if (Schema::hasColumn('order_items', 'used_machine')) {
-            $machine = trim(self::str($in, 'machine', 40).' '.self::str($in, 'outlet', 19));
+        $machine = self::str($in, 'machine', 60);
+        $outlet = self::str($in, 'outlet', 60);
+        if (Schema::hasColumn('order_items', 'used_outlet')) {
             $set['used_machine'] = $machine !== '' ? $machine : null;
+            $set['used_outlet'] = $outlet !== '' ? $outlet : null;
+        } elseif (Schema::hasColumn('order_items', 'used_machine')) {
+            $both = trim($machine.' '.$outlet);
+            $set['used_machine'] = $both !== '' ? mb_substr($both, 0, 60) : null;
         }
         $n = DB::table('order_items')->where('id', $item->id)->whereNull('used_at')->update($set);
         if ($n !== 1) {
@@ -170,6 +187,57 @@ class BoothController extends Controller
         }
 
         return response()->json(['valid' => true, 'ok' => true, 'item_id' => (int) $item->id, 'marked' => true]);
+    }
+
+    /**
+     * A coupon session is finished on the booth: what the customer got
+     * (layout, frame picked, photos, sheets printed, soft-file folder), for reports.
+     */
+    public function couponDone(Request $r)
+    {
+        if (! $this->authorized($r)) {
+            return response()->json(['error' => 'unauthorized'], 401);
+        }
+        if (! Schema::hasColumn('order_items', 'used_frame')) {
+            return response()->json(['ok' => true, 'saved' => false]);
+        }
+        $in = $r->json()->all();
+        $code = self::str($in, 'code', 255);
+        $itemId = self::int($in, 'item_id');
+        if ($code === '') {
+            return response()->json(['ok' => false, 'reason' => 'not_found'], 404);
+        }
+        $q = DB::table('order_items')->where('code', $code);
+        if ($itemId > 0) {
+            $q->where('id', $itemId);
+        }
+        $id = $q->orderByDesc('id')->value('id');
+        if (! $id) {
+            return response()->json(['ok' => false, 'reason' => 'not_found'], 404);
+        }
+        $machine = self::str($in, 'machine', 60);
+        $outlet = self::str($in, 'outlet', 60);
+        $set = [
+            'used_layout' => self::str($in, 'layout', 120) ?: null,
+            'used_frame' => self::str($in, 'frame', 120) ?: null,
+            'used_photos' => min(65535, self::int($in, 'photos')),
+            'used_prints' => min(65535, self::int($in, 'prints')),
+            'used_done_at' => Carbon::now('Asia/Jakarta')->format('Y-m-d H:i:s'),
+            'used_folder_url' => self::str($in, 'folder_url', 255) ?: null,
+        ];
+        $row = DB::table('order_items')->where('id', $id)->first(['used_at', 'used_machine', 'used_outlet']);
+        if (empty($row->used_at)) {
+            $set['used_at'] = $set['used_done_at'];
+        }
+        if (empty($row->used_machine) && $machine !== '') {
+            $set['used_machine'] = $machine;
+        }
+        if (empty($row->used_outlet) && $outlet !== '') {
+            $set['used_outlet'] = $outlet;
+        }
+        DB::table('order_items')->where('id', $id)->update($set);
+
+        return response()->json(['ok' => true, 'saved' => true, 'item_id' => (int) $id]);
     }
 
     /**
