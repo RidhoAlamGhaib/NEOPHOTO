@@ -818,14 +818,14 @@
               </div>
               <div class="col-12 col-md-6">
                 <label for="member-register-password" class="form-label">Password</label>
-                <input id="member-register-password" class="form-control @error('password', 'membershipRegistration') is-invalid @enderror" type="password" name="password" autocomplete="new-password" required>
+                <input id="member-register-password" class="form-control @error('password', 'membershipRegistration') is-invalid @enderror" type="password" name="password" autocomplete="new-password" minlength="8" required>
                 @error('password', 'membershipRegistration')
                   <div class="invalid-feedback">{{ $message }}</div>
                 @enderror
               </div>
               <div class="col-12 col-md-6">
                 <label for="member-register-password-confirmation" class="form-label">Confirm password</label>
-                <input id="member-register-password-confirmation" class="form-control" type="password" name="password_confirmation" autocomplete="new-password" required>
+                <input id="member-register-password-confirmation" class="form-control" type="password" name="password_confirmation" autocomplete="new-password" minlength="8" required>
               </div>
             </div>
             <button type="submit" class="btn-neo-primary w-100 justify-content-center mt-3">Create membership</button>

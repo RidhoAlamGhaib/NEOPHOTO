@@ -63,6 +63,7 @@ export default function Register() {
                                     id="password"
                                     type="password"
                                     required
+                                    minLength={8}
                                     tabIndex={3}
                                     autoComplete="new-password"
                                     name="password"
@@ -79,6 +80,7 @@ export default function Register() {
                                     id="password_confirmation"
                                     type="password"
                                     required
+                                    minLength={8}
                                     tabIndex={4}
                                     autoComplete="new-password"
                                     name="password_confirmation"

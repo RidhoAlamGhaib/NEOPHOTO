@@ -308,6 +308,18 @@ test('registration requires member account details', function () {
     $this->assertDatabaseCount('customer_memberships', 0);
 });
 
+test('registration rejects passwords shorter than eight characters', function () {
+    $this->post(route('membership.register'), [
+        'name' => 'Member Customer',
+        'email' => 'member@example.com',
+        'phone' => '08123456789',
+        'password' => 'short77',
+        'password_confirmation' => 'short77',
+    ])->assertSessionHasErrors('password', null, 'membershipRegistration');
+
+    $this->assertDatabaseCount('membership_registration_verifications', 0);
+});
+
 test('member accounts cannot access staff-only routes', function () {
     $membership = CustomerMembership::create([
         'email' => 'member@example.com',

@@ -50,6 +50,7 @@ export default function ResetPassword({ token, email }: Props) {
                                 id="password"
                                 type="password"
                                 name="password"
+                                minLength={8}
                                 autoComplete="new-password"
                                 className="mt-1 block w-full"
                                 autoFocus
@@ -66,6 +67,7 @@ export default function ResetPassword({ token, email }: Props) {
                                 id="password_confirmation"
                                 type="password"
                                 name="password_confirmation"
+                                minLength={8}
                                 autoComplete="new-password"
                                 className="mt-1 block w-full"
                                 placeholder="Confirm password"

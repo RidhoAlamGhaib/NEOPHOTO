@@ -91,6 +91,7 @@ export default function Password() {
                                         ref={passwordInput}
                                         name="password"
                                         type="password"
+                                        minLength={8}
                                         className="mt-1 block w-full"
                                         autoComplete="new-password"
                                         placeholder="New password"
@@ -108,6 +109,7 @@ export default function Password() {
                                         id="password_confirmation"
                                         name="password_confirmation"
                                         type="password"
+                                        minLength={8}
                                         className="mt-1 block w-full"
                                         autoComplete="new-password"
                                         placeholder="Confirm password"
