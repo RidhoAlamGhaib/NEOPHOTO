@@ -1,0 +1,138 @@
+<?php
+
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+beforeEach(function () {
+    $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    openssl_pkey_export($key, $privatePem);
+    $this->bcaPrivateKey = $privatePem;
+
+    config([
+        'services.bca.client_id' => 'test-client-id',
+        'services.bca.client_secret' => 'test-client-secret',
+        'services.bca.public_key' => openssl_pkey_get_details($key)['key'],
+        'services.bca.partner_id' => '',
+    ]);
+});
+
+function bcaTimestamp(): string
+{
+    return Carbon::now('Asia/Jakarta')->format('Y-m-d\TH:i:sP');
+}
+
+function bcaTokenHeaders(string $privatePem, string $clientKey = 'test-client-id'): array
+{
+    $timestamp = bcaTimestamp();
+    openssl_sign($clientKey.'|'.$timestamp, $signature, $privatePem, OPENSSL_ALGO_SHA256);
+
+    return [
+        'X-CLIENT-KEY' => $clientKey,
+        'X-TIMESTAMP' => $timestamp,
+        'X-SIGNATURE' => base64_encode($signature),
+    ];
+}
+
+/**
+ * @param  array<string, mixed>  $body
+ * @return array<string, string>
+ */
+function bcaNotifyHeaders(string $token, array $body, string $externalId = '12345678901234567890123456789012', string $secret = 'test-client-secret'): array
+{
+    $timestamp = bcaTimestamp();
+    $stringToSign = 'POST:/openapi/v1.0/qr/qr-mpm-notify:'.$token.':'
+        .strtolower(hash('sha256', json_encode($body))).':'.$timestamp;
+
+    return [
+        'Authorization' => 'Bearer '.$token,
+        'X-TIMESTAMP' => $timestamp,
+        'X-SIGNATURE' => base64_encode(hash_hmac('sha512', $stringToSign, $secret, true)),
+        'X-PARTNER-ID' => 'BCA',
+        'X-EXTERNAL-ID' => $externalId,
+        'CHANNEL-ID' => '95221',
+    ];
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function bcaPaymentBody(string $partnerReferenceNo = 'NEO20261202ABC'): array
+{
+    return [
+        'originalReferenceNo' => '123456789012',
+        'originalPartnerReferenceNo' => $partnerReferenceNo,
+        'latestTransactionStatus' => '00',
+        'transactionStatusDesc' => 'Success',
+        'amount' => ['value' => '35000.00', 'currency' => 'IDR'],
+        'additionalInfo' => ['approvalCode' => 'AB1234'],
+    ];
+}
+
+test('the access token endpoint gives a token for a valid signature', function () {
+    $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey))
+        ->assertOk()
+        ->assertJson(['responseCode' => '2007300', 'tokenType' => 'bearer', 'expiresIn' => '900'])
+        ->assertJsonStructure(['accessToken']);
+});
+
+test('the access token endpoint refuses a bad signature or an unknown client', function () {
+    $otherKey = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    openssl_pkey_export($otherKey, $otherPem);
+
+    $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($otherPem))
+        ->assertStatus(401)
+        ->assertJson(['responseCode' => '4017300']);
+
+    $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey, 'someone-else'))
+        ->assertStatus(401)
+        ->assertJson(['responseCode' => '4017300']);
+});
+
+test('the access token endpoint needs the SNAP headers', function () {
+    $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'])
+        ->assertStatus(400)
+        ->assertJson(['responseCode' => '4007302']);
+});
+
+test('a signed payment notification is stored', function () {
+    $token = $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey))
+        ->json('accessToken');
+    $body = bcaPaymentBody();
+
+    $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $body, bcaNotifyHeaders($token, $body))
+        ->assertOk()
+        ->assertJson(['responseCode' => '2005200']);
+
+    $row = DB::table('bca_qris_notifications')->where('partner_reference_no', 'NEO20261202ABC')->first();
+    expect($row)->not->toBeNull()
+        ->and($row->status)->toBe('00')
+        ->and((int) $row->amount)->toBe(35000)
+        ->and($row->approval_code)->toBe('AB1234');
+});
+
+test('a notification with a wrong signature or token is refused', function () {
+    $token = $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey))
+        ->json('accessToken');
+    $body = bcaPaymentBody();
+
+    $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $body, bcaNotifyHeaders($token, $body, secret: 'wrong-secret'))
+        ->assertStatus(401)
+        ->assertJson(['responseCode' => '4015200']);
+
+    $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $body, bcaNotifyHeaders('not-a-token', $body))
+        ->assertStatus(401)
+        ->assertJson(['responseCode' => '4015201']);
+
+    expect(DB::table('bca_qris_notifications')->count())->toBe(0);
+});
+
+test('the same X-EXTERNAL-ID twice in a day is a conflict', function () {
+    $token = $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey))
+        ->json('accessToken');
+    $body = bcaPaymentBody();
+
+    $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $body, bcaNotifyHeaders($token, $body))->assertOk();
+    $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $body, bcaNotifyHeaders($token, $body))
+        ->assertStatus(409)
+        ->assertJson(['responseCode' => '4095200']);
+});

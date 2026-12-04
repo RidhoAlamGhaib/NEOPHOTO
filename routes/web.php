@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\BcaQrisController;
 use App\Http\Controllers\BoothController;
 use App\Http\Controllers\BoothRemoteController;
 use App\Http\Controllers\BoothUsageController;
@@ -82,3 +83,9 @@ Route::get('/r/{key}/photo/{n}', [BoothRemoteController::class, 'photo'])->where
     ->whereNumber('n')->middleware('throttle:900,1,rm-photo');
 
 require __DIR__.'/settings.php';
+
+// BCA SNAP QRIS: BCA asks for a token, then reports each QRIS payment (CSRF skipped in bootstrap/app.php).
+Route::post('/openapi/v1.0/access-token/b2b', [BcaQrisController::class, 'token'])
+    ->middleware('throttle:60,1,bca-token');
+Route::post('/openapi/v1.0/qr/qr-mpm-notify', [BcaQrisController::class, 'notify'])
+    ->middleware('throttle:300,1,bca-notify');

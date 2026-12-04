@@ -21,7 +21,14 @@ return [
         'key' => env('BOOTH_API_KEY', 'test'),
         // Sheets a coupon prints at least, per product id: BigRoom 4 / 6 Photos = 2.
         'default_prints' => [11 => 2, 12 => 2],
-
+    ],
+    'bca' => [
+        'client_id' => env('BCA_SNAP_CLIENT_ID', ''),
+        'client_secret' => env('BCA_SNAP_CLIENT_SECRET', ''),
+        'public_key' => env('BCA_SNAP_PUBLIC_KEY', ''),
+        'partner_id' => env('BCA_SNAP_PARTNER_ID', ''),
+        'token_ttl' => (int) env('BCA_SNAP_TOKEN_TTL', 900),
+        'timestamp_tolerance' => 600,
     ],
     'resend' => [
         'key' => env('RESEND_API_KEY'),
