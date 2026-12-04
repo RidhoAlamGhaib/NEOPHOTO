@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class MarketingDashboardAnalytics
 {
@@ -168,6 +169,7 @@ class MarketingDashboardAnalytics
             ])
             ->all();
         $bestSellers = array_slice($productSales, 0, 5);
+        $picks = $this->boothPicks($selectedOutlet, $range);
 
         return [
             'period' => $period,
@@ -185,6 +187,107 @@ class MarketingDashboardAnalytics
             'maxHourlyOrders' => max(1, $peakOrderCount),
             'bestSellers' => $bestSellers,
             'maxProductUnits' => max(1, $bestSellers[0]['units_sold'] ?? 0),
+            'boothSessions' => $picks['sessions'],
+            'topFrames' => $picks['frames'],
+            'topLayouts' => $picks['layouts'],
         ];
+    }
+
+    /**
+     * What customers picked on the booths: frames and layouts of finished sessions,
+     * from coupon codes (order_items.used_*) and booth QRIS sessions (orders.booth_data).
+     * A frame is ranked by its name; "where" lists the products (Drive folders) it was used in.
+     *
+     * @param  array{0: Carbon, 1: Carbon}|null  $range
+     * @return array{sessions: int, frames: array<int, array{name: string, where: string, count: int, share: int}>, layouts: array<int, array{name: string, count: int, share: int}>}
+     */
+    private function boothPicks(string $selectedOutlet, ?array $range): array
+    {
+        $picks = [];
+
+        if (Schema::hasColumn('order_items', 'used_frame') && Schema::hasColumn('order_items', 'used_done_at')) {
+            $coupon = DB::table('order_items')
+                ->leftJoin('orders', 'orders.id', '=', 'order_items.order_id')
+                ->whereNotNull('order_items.used_done_at')
+                ->when($range !== null, fn ($query) => $query->whereBetween('order_items.used_done_at', $range))
+                ->when($selectedOutlet !== 'all', fn ($query) => $query->where(fn ($query) => $query
+                    ->where('orders.outlet', $selectedOutlet)
+                    ->orWhere('order_items.used_outlet', $selectedOutlet)))
+                ->get(['order_items.used_frame as frame', 'order_items.used_layout as layout']);
+            foreach ($coupon as $row) {
+                $picks[] = [(string) $row->frame, (string) $row->layout];
+            }
+        }
+
+        if (Schema::hasColumn('orders', 'booth_data')) {
+            $sessions = DB::table('orders')
+                ->whereNotNull('booth_data')
+                ->where('booth_data', 'like', '%"stage":"done"%')
+                ->when($range !== null, fn ($query) => $query->whereBetween('created_at', $range))
+                ->when($selectedOutlet !== 'all', fn ($query) => $query->where('outlet', $selectedOutlet))
+                ->pluck('booth_data');
+            foreach ($sessions as $json) {
+                $data = json_decode((string) $json, true);
+                if (is_array($data)) {
+                    $picks[] = [(string) ($data['frame'] ?? ''), (string) ($data['layout_name'] ?? '')];
+                }
+            }
+        }
+
+        $total = count($picks);
+        $productNames = $this->productNamesByType();
+        $frames = [];
+        $layouts = [];
+        foreach ($picks as [$frame, $layout]) {
+            $frame = trim($frame);
+            if ($frame !== '') {
+                $folder = str_contains($frame, '/') ? trim(dirname($frame)) : '';
+                $name = trim(basename($frame));
+                $frames[$name]['count'] = ($frames[$name]['count'] ?? 0) + 1;
+                if ($folder !== '' && $folder !== '.') {
+                    $frames[$name]['where'][$productNames[$folder] ?? $folder] = true;
+                }
+            }
+            $layout = trim($layout);
+            if ($layout !== '') {
+                $layouts[$layout] = ($layouts[$layout] ?? 0) + 1;
+            }
+        }
+
+        uksort($frames, fn ($a, $b): int => ($frames[$b]['count'] <=> $frames[$a]['count']) ?: strnatcasecmp($a, $b));
+        uksort($layouts, fn ($a, $b): int => ($layouts[$b] <=> $layouts[$a]) ?: strnatcasecmp($a, $b));
+        $share = fn (int $count): int => $total > 0 ? (int) round($count * 100 / $total) : 0;
+
+        return [
+            'sessions' => $total,
+            'frames' => array_map(fn (string $name): array => [
+                'name' => $name,
+                'where' => implode(', ', array_keys($frames[$name]['where'] ?? [])),
+                'count' => $frames[$name]['count'],
+                'share' => $share($frames[$name]['count']),
+            ], array_slice(array_keys($frames), 0, 10)),
+            'layouts' => array_map(fn (string $name): array => [
+                'name' => $name, 'count' => $layouts[$name], 'share' => $share($layouts[$name]),
+            ], array_slice(array_keys($layouts), 0, 5)),
+        ];
+    }
+
+    /**
+     * Product names by products.type (the Drive frame folder names): ["105" => "Standar 6 Foto · BIGROOM 6 Photos"].
+     *
+     * @return array<string, string>
+     */
+    private function productNamesByType(): array
+    {
+        $names = [];
+        foreach (DB::table('products')->where('type', '!=', 'addon')->orderBy('id')->get(['name', 'type']) as $product) {
+            $type = trim((string) $product->type);
+            $name = trim((string) $product->name);
+            if ($type !== '' && $name !== '' && ! in_array($name, $names[$type] ?? [], true)) {
+                $names[$type][] = $name;
+            }
+        }
+
+        return array_map(fn (array $list): string => implode(' · ', $list), $names);
     }
 }
