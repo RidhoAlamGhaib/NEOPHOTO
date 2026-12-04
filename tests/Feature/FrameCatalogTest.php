@@ -10,12 +10,15 @@ beforeEach(function () {
     ]);
 });
 
-function driveFake(): void
+function driveFake(?object $state = null): void
 {
     $recent = now()->subDays(2)->toIso8601String();
     $old = now()->subDays(60)->toIso8601String();
 
-    Http::fake(function ($request) use ($recent, $old) {
+    Http::fake(function ($request) use ($recent, $old, $state) {
+        if ($state && $state->down) {
+            return Http::response(['error' => ['message' => 'backend error']], 500);
+        }
         parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
         $files = match (true) {
             str_contains($query['q'] ?? '', "'ROOTFOLDER123'") => [
@@ -101,4 +104,50 @@ test('an old list is shown at once and drive trouble never empties the page', fu
         ->assertSeeText('Santa merah')
         ->assertDontSeeText('Katalog frame sedang diperbarui');
     $this->get(route('frames'))->assertOk()->assertSeeText('Santa merah');
+});
+
+test('a failed first try is not kept as an empty catalog', function () {
+    $state = (object) ['down' => true];
+    driveFake($state);
+    $this->get(route('frames'))->assertOk()->assertSeeText('Katalog frame sedang diperbarui');
+
+    // Within a minute: no new Drive call, the visitor does not wait.
+    $this->get(route('frames'))->assertOk();
+    Http::assertSentCount(1);
+
+    $this->travel(2)->minutes();
+    $state->down = false;
+    $this->get(route('frames'))->assertOk()->assertSeeText('Santa merah');
+});
+
+test('the dashboard check page explains what is wrong', function (callable $fake, string $expect) {
+    $this->actingAs(App\Models\User::factory()->create(['outlet' => 'admin']));
+    $fake();
+
+    $this->get(route('frames.check'))->assertOk()->assertSeeText($expect);
+})->with([
+    'not set' => [fn () => config(['services.frames.api_key' => '']), 'Isi FRAMES_DRIVE_FOLDER_ID'],
+    'referrer key' => [fn () => Http::fake(fn () => Http::response(['error' => [
+        'message' => 'Requests from referer <empty> are blocked.']], 403)), 'Application restrictions'],
+    'api off' => [fn () => Http::fake(fn () => Http::response(['error' => [
+        'message' => 'Google Drive API has not been used in project 123 before or it is disabled.']], 403)), 'Enable'],
+    'no network' => [fn () => Http::fake(['*' => Http::failedConnection()]), 'www.googleapis.com'],
+    'private folder' => [fn () => Http::fake(fn () => Http::response(['files' => []])), 'belum dibagikan ke publik'],
+]);
+
+test('a working check refreshes the catalog right away', function () {
+    $this->actingAs(App\Models\User::factory()->create(['outlet' => 'admin']));
+    $state = (object) ['down' => true];
+    driveFake($state);
+    $this->get(route('frames'))->assertSeeText('Katalog frame sedang diperbarui');
+
+    $state->down = false;
+    $this->get(route('frames.check'))->assertOk()->assertSeeText('Beres')->assertSeeText('2 frame');
+    $this->get(route('frames'))->assertSeeText('Santa merah');
+});
+
+test('outlet staff cannot open the check page', function () {
+    $this->actingAs(App\Models\User::factory()->create(['outlet' => 'Neo Soho']));
+
+    $this->get(route('frames.check'))->assertRedirect('/login');
 });

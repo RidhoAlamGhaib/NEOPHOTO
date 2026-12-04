@@ -17,4 +17,12 @@ class FrameCatalogController extends Controller
             'newDays' => (int) config('services.frames.new_days', 14),
         ]);
     }
+
+    /**
+     * Dashboard: why the catalog is empty (settings, Google's answer, what to change).
+     */
+    public function check(FrameCatalog $catalog): View
+    {
+        return view('frames-check', ['d' => $catalog->diagnose()]);
+    }
 }
