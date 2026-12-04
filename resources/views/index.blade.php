@@ -561,7 +561,7 @@
       </ul>
       <div class="d-flex align-items-center gap-2 mt-3 mt-lg-0">
         <!-- LOGIN + REGISTER BUTTONS -->
-        <!-- @if (auth('member')->check())
+        @if (auth('member')->check())
           <span class="small fw-bold text-nowrap">Hello, {{ auth('member')->user()->name ?: auth('member')->user()->phone }}</span>
           <a href="{{ route('members.index') }}" class="btn-neo-primary" style="padding:9px 18px;font-size:13px">Membership</a>
           <form method="POST" action="{{ route('membership.logout') }}">
@@ -575,7 +575,7 @@
           <button type="button" class="btn-neo-primary" data-bs-toggle="modal" data-bs-target="#membershipModal" data-membership-mode="register" style="padding:9px 18px;font-size:13px">
             Daftar
           </button>
-        @endif -->
+        @endif
         <!-- <a href="#outlet" class="btn-neo-primary" style="padding:9px 18px;font-size:13px">
           <i class="fas fa-store"></i> Cari Outlet
         </a> -->
@@ -737,8 +737,12 @@
   </div>
 </div>
 
+@php
+  $membershipVerificationEmail = session('membershipPendingEmail')
+      ?? ($errors->membershipVerification->any() ? old('email') : null);
+@endphp
 <!-- ══ MEMBERSHIP MODAL ═════════════════════════════ -->
-<div class="modal fade" id="membershipModal" tabindex="-1" aria-labelledby="membershipModalLabel" aria-hidden="true" data-initial-mode="{{ $errors->membershipRegistration->any() ? 'register' : 'login' }}">
+<div class="modal fade" id="membershipModal" tabindex="-1" aria-labelledby="membershipModalLabel" aria-hidden="true" data-initial-mode="{{ $membershipVerificationEmail ? 'verify' : ($errors->membershipRegistration->any() ? 'register' : 'login') }}">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content p-2">
       <div class="modal-header px-4 pt-4 border-0">
@@ -829,6 +833,34 @@
           <p class="text-center mt-3 mb-0">
             Sudah menjadi member?
             <button type="button" class="btn btn-link p-0 align-baseline" data-membership-mode="login">Login di sini</button>
+          </p>
+        </section>
+
+        <section data-membership-panel="verify" aria-labelledby="member-verify-heading" @if (!$membershipVerificationEmail) hidden @endif>
+          <h3 id="member-verify-heading" class="h5 mb-3">Verify your email</h3>
+          <p>Enter the six-digit code sent to <strong>{{ $membershipVerificationEmail }}</strong>.</p>
+          @if (session('membershipVerificationStatus'))
+            <div class="alert alert-info" role="status">{{ session('membershipVerificationStatus') }}</div>
+          @endif
+          <form method="POST" action="{{ route('membership.verify-email') }}">
+            @csrf
+            <input type="hidden" name="email" value="{{ $membershipVerificationEmail }}">
+            <div class="mb-3">
+              <label for="member-verification-code" class="form-label">Verification code</label>
+              <input id="member-verification-code" class="form-control @error('code', 'membershipVerification') is-invalid @enderror" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+              @error('code', 'membershipVerification')
+                <div class="invalid-feedback">{{ $message }}</div>
+              @enderror
+            </div>
+            <button type="submit" class="btn-neo-primary w-100 justify-content-center">Verify email</button>
+          </form>
+          <form method="POST" action="{{ route('membership.resend-verification') }}" class="mt-3">
+            @csrf
+            <input type="hidden" name="email" value="{{ $membershipVerificationEmail }}">
+            <button type="submit" class="btn btn-link p-0">Resend code</button>
+          </form>
+          <p class="text-center mt-3 mb-0">
+            <button type="button" class="btn btn-link p-0 align-baseline" data-membership-mode="register">Back to registration</button>
           </p>
         </section>
       </div>
@@ -1398,7 +1430,9 @@
   const membershipModalTitle = document.getElementById('membershipModalLabel');
   const membershipPanels = membershipModal.querySelectorAll('[data-membership-panel]');
   const setMembershipMode = mode => {
-    membershipModalTitle.textContent = mode === 'register' ? 'Become a member' : 'Member login';
+    membershipModalTitle.textContent = mode === 'register'
+      ? 'Become a member'
+      : (mode === 'verify' ? 'Verify your email' : 'Member login');
     membershipPanels.forEach(panel => {
       panel.hidden = panel.dataset.membershipPanel !== mode;
     });
@@ -1408,7 +1442,7 @@
     button.addEventListener('click', () => setMembershipMode(button.dataset.membershipMode));
   });
 
-  @if ($errors->membershipLogin->any() || $errors->membershipRegistration->any())
+  @if ($errors->membershipLogin->any() || $errors->membershipRegistration->any() || $errors->membershipVerification->any() || $membershipVerificationEmail)
     setMembershipMode(membershipModal.dataset.initialMode);
     bootstrap.Modal.getOrCreateInstance(document.getElementById('membershipModal')).show();
   @endif

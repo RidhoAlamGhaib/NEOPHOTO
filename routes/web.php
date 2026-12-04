@@ -19,6 +19,12 @@ Route::get('/', function () {
 Route::post('/membership/register', [CustomerMembershipController::class, 'register'])
     ->middleware('throttle:6,1')
     ->name('membership.register');
+Route::post('/membership/verify-email', [CustomerMembershipController::class, 'verifyEmail'])
+    ->middleware('throttle:10,1')
+    ->name('membership.verify-email');
+Route::post('/membership/resend-verification', [CustomerMembershipController::class, 'resendVerification'])
+    ->middleware('throttle:3,1')
+    ->name('membership.resend-verification');
 Route::post('/membership/login', [CustomerMembershipController::class, 'login'])
     ->middleware('throttle:6,1')
     ->name('membership.login');

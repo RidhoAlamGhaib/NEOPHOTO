@@ -19,6 +19,7 @@ class CustomerMembership extends Authenticatable
         'customer_id',
         'password',
         'profile_picture_path',
+        'email_verified_at',
     ];
 
     protected $hidden = [
@@ -30,6 +31,7 @@ class CustomerMembership extends Authenticatable
     {
         return [
             'birthday' => 'date',
+            'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
     }

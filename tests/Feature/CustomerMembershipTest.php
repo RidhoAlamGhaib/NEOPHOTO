@@ -3,8 +3,11 @@
 use App\Models\customer;
 use App\Models\CustomerMembership;
 use App\Models\User;
+use App\Notifications\MembershipEmailVerificationCode;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 
 test('homepage separates member login and registration with modal switching links', function () {
     $this->get(route('index'))
@@ -17,7 +20,9 @@ test('homepage separates member login and registration with modal switching link
         ->assertSee('Become a member');
 });
 
-test('members can register from the homepage', function () {
+test('members must verify their email before registration is completed', function () {
+    Notification::fake();
+
     $response = $this->post(route('membership.register'), [
         'name' => 'Member Customer',
         'email' => 'Member@Example.com',
@@ -26,11 +31,36 @@ test('members can register from the homepage', function () {
         'password_confirmation' => 'password',
     ]);
 
+    $response->assertRedirect(route('index'))
+        ->assertSessionHas('membershipPendingEmail', 'member@example.com');
+    $this->assertDatabaseCount('customer_memberships', 0);
+    $this->assertDatabaseCount('customers', 0);
+
+    $pending = DB::table('membership_registration_verifications')
+        ->where('email', 'member@example.com')
+        ->first();
+    expect(Hash::check('password', $pending->password))->toBeTrue();
+
+    $code = null;
+    Notification::assertSentOnDemand(
+        MembershipEmailVerificationCode::class,
+        function (MembershipEmailVerificationCode $notification, array $channels, object $notifiable) use (&$code): bool {
+            $code = $notification->code;
+
+            return array_key_exists('member@example.com', (array) $notifiable->routes['mail']);
+        }
+    );
+
+    $this->post(route('membership.verify-email'), [
+        'email' => 'MEMBER@EXAMPLE.COM',
+        'code' => $code,
+    ])->assertRedirect(route('index'));
+
     $membership = CustomerMembership::query()->firstOrFail();
 
-    $response->assertRedirect(route('index'));
     $this->assertAuthenticatedAs($membership, 'member');
     $this->assertGuest('web');
+    expect($membership->email_verified_at)->not->toBeNull();
     $customer = customer::query()->findOrFail($membership->customer_id);
     $this->assertDatabaseHas('customers', [
         'id' => $customer->id,
@@ -48,6 +78,8 @@ test('members can register from the homepage', function () {
 });
 
 test('member registration links the latest customer with the same phone number', function () {
+    Notification::fake();
+
     $olderCustomer = customer::query()->create([
         'name' => 'Older Customer',
         'telp' => '08123456789',
@@ -66,6 +98,21 @@ test('member registration links the latest customer with the same phone number',
     ])
         ->assertRedirect(route('index'));
 
+    $code = null;
+    Notification::assertSentOnDemand(
+        MembershipEmailVerificationCode::class,
+        function (MembershipEmailVerificationCode $notification, array $channels, object $notifiable) use (&$code): bool {
+            $code = $notification->code;
+
+            return array_key_exists('member@example.com', (array) $notifiable->routes['mail']);
+        }
+    );
+
+    $this->post(route('membership.verify-email'), [
+        'email' => 'member@example.com',
+        'code' => $code,
+    ])->assertRedirect(route('index'));
+
     $membership = CustomerMembership::query()->firstOrFail();
 
     $this->assertDatabaseHas('customer_memberships', [
@@ -74,6 +121,130 @@ test('member registration links the latest customer with the same phone number',
     ]);
     expect($membership->customer->is($latestCustomer))->toBeTrue();
     expect($membership->customer_id)->not->toBe($olderCustomer->id);
+});
+
+test('email verification rejects incorrect codes after five attempts', function () {
+    Notification::fake();
+
+    $this->post(route('membership.register'), [
+        'name' => 'Member Customer',
+        'email' => 'member@example.com',
+        'phone' => '08123456789',
+        'password' => 'password',
+        'password_confirmation' => 'password',
+    ])->assertRedirect(route('index'));
+
+    $code = null;
+    Notification::assertSentOnDemand(
+        MembershipEmailVerificationCode::class,
+        function (MembershipEmailVerificationCode $notification, array $channels, object $notifiable) use (&$code): bool {
+            $code = $notification->code;
+
+            return array_key_exists('member@example.com', (array) $notifiable->routes['mail']);
+        }
+    );
+
+    foreach (range(1, 5) as $attempt) {
+        $this->post(route('membership.verify-email'), [
+            'email' => 'member@example.com',
+            'code' => $code === '999999' ? '000000' : '999999',
+        ])->assertSessionHasErrors('code', null, 'membershipVerification');
+    }
+
+    $this->assertDatabaseHas('membership_registration_verifications', [
+        'email' => 'member@example.com',
+        'attempts' => 5,
+    ]);
+
+    $this->post(route('membership.verify-email'), [
+        'email' => 'member@example.com',
+        'code' => $code,
+    ])->assertSessionHasErrors('code', null, 'membershipVerification');
+
+    $this->assertDatabaseCount('customer_memberships', 0);
+});
+
+test('email verification codes expire after five minutes', function () {
+    Notification::fake();
+
+    $this->post(route('membership.register'), [
+        'name' => 'Member Customer',
+        'email' => 'member@example.com',
+        'phone' => '08123456789',
+        'password' => 'password',
+        'password_confirmation' => 'password',
+    ])->assertRedirect(route('index'));
+
+    $code = null;
+    Notification::assertSentOnDemand(
+        MembershipEmailVerificationCode::class,
+        function (MembershipEmailVerificationCode $notification, array $channels, object $notifiable) use (&$code): bool {
+            $code = $notification->code;
+
+            return array_key_exists('member@example.com', (array) $notifiable->routes['mail']);
+        }
+    );
+
+    $this->travel(6)->minutes();
+
+    $this->post(route('membership.verify-email'), [
+        'email' => 'member@example.com',
+        'code' => $code,
+    ])->assertSessionHasErrors('code', null, 'membershipVerification');
+
+    $this->assertDatabaseCount('customer_memberships', 0);
+});
+
+test('pending registrations can resend a code after the cooldown', function () {
+    Notification::fake();
+
+    $this->post(route('membership.register'), [
+        'name' => 'Member Customer',
+        'email' => 'member@example.com',
+        'phone' => '08123456789',
+        'password' => 'password',
+        'password_confirmation' => 'password',
+    ])->assertRedirect(route('index'));
+
+    Notification::assertSentOnDemandTimes(MembershipEmailVerificationCode::class, 1);
+
+    $this->post(route('membership.resend-verification'), [
+        'email' => 'member@example.com',
+    ])->assertRedirect(route('index'));
+
+    $this->assertDatabaseHas('membership_registration_verifications', [
+        'email' => 'member@example.com',
+        'send_count' => 1,
+    ]);
+
+    $this->travel(61)->seconds();
+
+    $this->post(route('membership.resend-verification'), [
+        'email' => 'member@example.com',
+    ])->assertRedirect(route('index'));
+
+    Notification::assertSentOnDemandTimes(MembershipEmailVerificationCode::class, 2);
+    $this->assertDatabaseHas('membership_registration_verifications', [
+        'email' => 'member@example.com',
+        'send_count' => 2,
+    ]);
+
+    $code = null;
+    Notification::assertSentOnDemand(
+        MembershipEmailVerificationCode::class,
+        function (MembershipEmailVerificationCode $notification, array $channels, object $notifiable) use (&$code): bool {
+            $code = $notification->code;
+
+            return array_key_exists('member@example.com', (array) $notifiable->routes['mail']);
+        }
+    );
+
+    $this->post(route('membership.verify-email'), [
+        'email' => 'member@example.com',
+        'code' => $code,
+    ])->assertRedirect(route('index'));
+
+    $this->assertDatabaseCount('customer_memberships', 1);
 });
 
 test('members can log in with their email and password', function () {

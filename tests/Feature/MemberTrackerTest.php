@@ -4,8 +4,10 @@ use App\Models\customer;
 use App\Models\CustomerMembership;
 use App\Models\Order;
 use App\Models\User;
+use App\Notifications\MembershipEmailVerificationCode;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
@@ -290,12 +292,29 @@ test('members cannot save invalid or oversized profile pictures', function () {
 });
 
 test('member registration stores a normalized phone number without a customer id', function () {
+    Notification::fake();
+
     $this->post(route('membership.register'), [
         'name' => 'Member Customer',
         'email' => 'member@example.com',
         'phone' => '0812-345-6789',
         'password' => 'password',
         'password_confirmation' => 'password',
+    ])->assertRedirect(route('index'));
+
+    $code = null;
+    Notification::assertSentOnDemand(
+        MembershipEmailVerificationCode::class,
+        function (MembershipEmailVerificationCode $notification) use (&$code): bool {
+            $code = $notification->code;
+
+            return true;
+        }
+    );
+
+    $this->post(route('membership.verify-email'), [
+        'email' => 'member@example.com',
+        'code' => $code,
     ])->assertRedirect(route('index'));
 
     $membership = CustomerMembership::query()->firstOrFail();
