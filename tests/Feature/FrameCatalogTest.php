@@ -49,7 +49,8 @@ test('the frame catalog shows every frame of the public drive folder in one list
         ->assertSeeText('Putih polos')
         ->assertDontSeeText('Natal')
         ->assertSeeText('BARU')
-        ->assertSee('https://drive.google.com/thumbnail?id=FILESANTA0001&amp;sz=w700', false)
+        ->assertSee('https://lh3.googleusercontent.com/d/FILESANTA0001=w480', false)
+        ->assertSee('https://drive.google.com/thumbnail?id=FILESANTA0001&amp;sz=w480', false)
         ->assertDontSeeText('Catatan')
         ->assertDontSeeText('Rahasia');
 });
@@ -85,4 +86,19 @@ test('the catalog shows a friendly notice when drive is not set up or fails', fu
     $this->get(route('frames'))
         ->assertOk()
         ->assertSeeText('Katalog frame sedang diperbarui');
+});
+
+test('an old list is shown at once and drive trouble never empties the page', function () {
+    driveFake();
+    $this->get(route('frames'))->assertOk()->assertSeeText('Santa merah');
+
+    // Past the fresh time and Drive now failing: the visitor still gets the list at once.
+    $this->travel(30)->minutes();
+    Http::fake(fn () => Http::response(['error' => ['message' => 'backend error']], 500));
+
+    $this->get(route('frames'))
+        ->assertOk()
+        ->assertSeeText('Santa merah')
+        ->assertDontSeeText('Katalog frame sedang diperbarui');
+    $this->get(route('frames'))->assertOk()->assertSeeText('Santa merah');
 });

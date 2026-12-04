@@ -19,7 +19,9 @@ class FrameCatalog
 
     private const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
-    private const CACHE_KEY = 'frame_catalog_v2';
+    private const CACHE_KEY = 'frame_catalog_v3';
+
+    private const LAST_GOOD_KEY = 'frame_catalog_last_good';
 
     public function configured(): bool
     {
@@ -29,7 +31,7 @@ class FrameCatalog
     /**
      * Every frame in the folder and its sub-folders, newest first.
      *
-     * @return array<int, array{id: string, name: string, image: string, new: bool}>
+     * @return array<int, array{id: string, name: string, image: string, srcset: string, fallback: string, new: bool}>
      */
     public function frames(): array
     {
@@ -37,28 +39,35 @@ class FrameCatalog
             return [];
         }
 
-        $cached = Cache::get(self::CACHE_KEY);
-        if (is_array($cached)) {
-            return $cached;
-        }
+        // One list for every visitor. Older than cache_minutes: still shown right away, and
+        // refreshed from Drive after the page has been sent, so nobody waits for Drive.
+        $fresh = max(1, (int) config('services.frames.cache_minutes', 10)) * 60;
 
+        return Cache::flexible(self::CACHE_KEY, [$fresh, 7 * 24 * 3600], fn (): array => $this->fetchOrLastGood());
+    }
+
+    /**
+     * The list from Drive; when Drive fails, the last list that worked.
+     *
+     * @return array<int, array{id: string, name: string, image: string, srcset: string, fallback: string, new: bool}>
+     */
+    private function fetchOrLastGood(): array
+    {
         try {
             $frames = $this->fetch();
         } catch (Throwable $e) {
             Log::warning('[frames] Drive list failed: '.$e->getMessage());
-            Cache::put(self::CACHE_KEY, [], now()->addMinute());
+            $last = Cache::get(self::LAST_GOOD_KEY);
 
-            return [];
+            return is_array($last) ? $last : [];
         }
-
-        $minutes = max(1, (int) config('services.frames.cache_minutes', 10));
-        Cache::put(self::CACHE_KEY, $frames, now()->addMinutes($minutes));
+        Cache::forever(self::LAST_GOOD_KEY, $frames);
 
         return $frames;
     }
 
     /**
-     * @return array<int, array{id: string, name: string, image: string, new: bool}>
+     * @return array<int, array{id: string, name: string, image: string, srcset: string, fallback: string, new: bool}>
      */
     private function fetch(): array
     {
@@ -86,7 +95,7 @@ class FrameCatalog
 
     /**
      * @param  array<int, array<string, mixed>>  $items
-     * @return array<int, array{id: string, name: string, image: string, new: bool, created: string}>
+     * @return array<int, array{id: string, name: string, image: string, srcset: string, fallback: string, new: bool, created: string}>
      */
     private function toFrames(array $items, Carbon $newSince): array
     {
@@ -104,7 +113,11 @@ class FrameCatalog
             $frames[] = [
                 'id' => $id,
                 'name' => $this->label((string) preg_replace('/\.[^.]+$/', '', $name)),
-                'image' => 'https://drive.google.com/thumbnail?id='.$id.'&sz=w700',
+                // Google's image server directly (no redirect), sized for the grid.
+                'image' => 'https://lh3.googleusercontent.com/d/'.$id.'=w480',
+                'srcset' => 'https://lh3.googleusercontent.com/d/'.$id.'=w360 360w, '
+                    .'https://lh3.googleusercontent.com/d/'.$id.'=w720 720w',
+                'fallback' => 'https://drive.google.com/thumbnail?id='.$id.'&sz=w480',
                 'new' => $created !== '' && Carbon::parse($created)->greaterThanOrEqualTo($newSince),
                 'created' => $created,
             ];
