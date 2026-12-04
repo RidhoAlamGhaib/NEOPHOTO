@@ -27,12 +27,7 @@
     .frames-hero h1{margin:16px 0 10px;color:var(--dark);font-family:'Fredoka One',cursive;font-size:clamp(34px,5.5vw,58px);line-height:1.05}
     .frames-hero h1 span{color:var(--pink)}
     .frames-hero p{max-width:620px;color:var(--muted);font-size:17px;line-height:1.7;margin:0}
-    .theme-chips{position:sticky;top:76px;z-index:5;display:flex;gap:8px;overflow-x:auto;padding:14px 0;background:#fff}
-    .theme-chips a{flex:none;padding:8px 16px;border:1px solid var(--border);border-radius:99px;color:var(--text);font-size:14px;font-weight:800;white-space:nowrap}
-    .theme-chips a:hover{border-color:var(--pink);color:var(--pink-dark)}
-    .theme{padding:26px 0 18px;scroll-margin-top:140px}
-    .theme h2{margin:0 0 16px;color:var(--dark);font-family:'Fredoka One',cursive;font-size:28px}
-    .theme h2 small{color:var(--muted);font-family:'Nunito',sans-serif;font-size:15px;font-weight:800;margin-left:8px}
+    .frames-grid{padding-top:30px}
     .frame-card{position:relative;height:100%;padding:12px;border:1px solid var(--border);border-radius:18px;background:#fff;box-shadow:0 8px 22px rgba(45,27,61,.05)}
     .frame-pic{display:flex;align-items:center;justify-content:center;aspect-ratio:2/3;border-radius:12px;background:var(--pink-bg);overflow:hidden}
     .frame-pic img{width:100%;height:100%;object-fit:contain}
@@ -68,8 +63,8 @@
     <div class="container">
       <span class="section-tag">KATALOG FRAME</span>
       <h1>Pilih frame favoritmu <span>sebelum datang</span></h1>
-      @if ($count > 0)
-        <p>{{ $count }} frame siap dipakai di booth. Label <b>BARU</b> = frame yang masuk dalam {{ $newDays }} hari terakhir. Daftar ini ikut berubah sendiri setiap ada frame baru.</p>
+      @if (count($frames) > 0)
+        <p>{{ count($frames) }} frame siap dipakai di booth. Label <b>BARU</b> = frame yang masuk dalam {{ $newDays }} hari terakhir. Daftar ini ikut berubah sendiri setiap ada frame baru.</p>
       @else
         <p>Lihat frame yang bisa kamu pilih di photobooth Neo Photo.</p>
       @endif
@@ -77,37 +72,24 @@
   </section>
 
   <div class="container">
-    @if ($themes === [])
+    @if ($frames === [])
       <div class="frames-empty">
         <i class="fa-regular fa-images fa-2x mb-3" style="color:var(--pink)"></i>
         <div>Katalog frame sedang diperbarui. Cek lagi sebentar ya, Kak!</div>
       </div>
     @else
-      @if (count($themes) > 1)
-        <nav class="theme-chips" aria-label="Tema frame">
-          @foreach ($themes as $theme)
-            <a href="#{{ $theme['slug'] }}">{{ $theme['name'] }}</a>
-          @endforeach
-        </nav>
-      @endif
-
-      @foreach ($themes as $theme)
-        <section class="theme" id="{{ $theme['slug'] }}">
-          <h2>{{ $theme['name'] }}<small>{{ count($theme['frames']) }} frame</small></h2>
-          <div class="row g-3">
-            @foreach ($theme['frames'] as $frame)
-              <div class="col-6 col-md-4 col-lg-3">
-                <div class="frame-card">
-                  <div class="frame-pic">
-                    <img src="{{ $frame['image'] }}" alt="Frame {{ $frame['name'] }}" loading="lazy" referrerpolicy="no-referrer"/>
-                  </div>
-                  <p class="frame-name">{{ $frame['name'] }}@if ($frame['new'])<span class="badge-new">BARU</span>@endif</p>
-                </div>
+      <div class="row g-3 frames-grid">
+        @foreach ($frames as $frame)
+          <div class="col-6 col-md-4 col-lg-3">
+            <div class="frame-card">
+              <div class="frame-pic">
+                <img src="{{ $frame['image'] }}" alt="Frame {{ $frame['name'] }}" loading="lazy" referrerpolicy="no-referrer"/>
               </div>
-            @endforeach
+              <p class="frame-name">{{ $frame['name'] }}@if ($frame['new'])<span class="badge-new">BARU</span>@endif</p>
+            </div>
           </div>
-        </section>
-      @endforeach
+        @endforeach
+      </div>
     @endif
 
     <div class="frames-note">

@@ -12,11 +12,8 @@ class FrameCatalogController extends Controller
      */
     public function index(FrameCatalog $catalog): View
     {
-        $themes = $catalog->themes();
-
         return view('frames', [
-            'themes' => $themes,
-            'count' => array_sum(array_map(fn (array $theme): int => count($theme['frames']), $themes)),
+            'frames' => $catalog->frames(),
             'newDays' => (int) config('services.frames.new_days', 14),
         ]);
     }

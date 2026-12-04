@@ -10,7 +10,7 @@ use Throwable;
 
 /**
  * The frames the booths use, read from the same public Google Drive folder the booths
- * sync from: one sub-folder per theme, PNG files inside. Nothing is stored on the
+ * sync from (PNGs in its sub-folders, all shown together). Nothing is stored on the
  * website: only the list is cached, the pictures are shown from Google's servers.
  */
 class FrameCatalog
@@ -19,7 +19,7 @@ class FrameCatalog
 
     private const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
-    private const CACHE_KEY = 'frame_catalog_v1';
+    private const CACHE_KEY = 'frame_catalog_v2';
 
     public function configured(): bool
     {
@@ -27,11 +27,11 @@ class FrameCatalog
     }
 
     /**
-     * Themes with their frames, the theme with the newest frame first.
+     * Every frame in the folder and its sub-folders, newest first.
      *
-     * @return array<int, array{name: string, slug: string, frames: array<int, array{id: string, name: string, image: string, new: bool}>}>
+     * @return array<int, array{id: string, name: string, image: string, new: bool}>
      */
-    public function themes(): array
+    public function frames(): array
     {
         if (! $this->configured()) {
             return [];
@@ -43,7 +43,7 @@ class FrameCatalog
         }
 
         try {
-            $themes = $this->fetch();
+            $frames = $this->fetch();
         } catch (Throwable $e) {
             Log::warning('[frames] Drive list failed: '.$e->getMessage());
             Cache::put(self::CACHE_KEY, [], now()->addMinute());
@@ -52,19 +52,18 @@ class FrameCatalog
         }
 
         $minutes = max(1, (int) config('services.frames.cache_minutes', 10));
-        Cache::put(self::CACHE_KEY, $themes, now()->addMinutes($minutes));
+        Cache::put(self::CACHE_KEY, $frames, now()->addMinutes($minutes));
 
-        return $themes;
+        return $frames;
     }
 
     /**
-     * @return array<int, array{name: string, slug: string, frames: array<int, array{id: string, name: string, image: string, new: bool}>}>
+     * @return array<int, array{id: string, name: string, image: string, new: bool}>
      */
     private function fetch(): array
     {
         $newSince = Carbon::now()->subDays(max(0, (int) config('services.frames.new_days', 14)));
-        $themes = [];
-        $loose = [];
+        $items = [];
 
         foreach ($this->children($this->folderId()) as $item) {
             $name = (string) ($item['name'] ?? '');
@@ -72,45 +71,24 @@ class FrameCatalog
                 continue;                              // "_arsip" and the like stay off the page
             }
             if (($item['mimeType'] ?? '') === self::FOLDER_MIME) {
-                $frames = $this->frames($this->children((string) $item['id']), $newSince);
-                if ($frames !== []) {
-                    $themes[] = [
-                        'name' => $this->label($name),
-                        'slug' => 'tema-'.substr(md5($name), 0, 8),
-                        'frames' => $frames,
-                        'latest' => max(array_column($frames, 'created')),
-                    ];
-                }
+                array_push($items, ...$this->children((string) $item['id']));
             } else {
-                $loose[] = $item;
+                $items[] = $item;
             }
         }
 
-        $others = $this->frames($loose, $newSince);
-        if ($others !== []) {
-            $themes[] = ['name' => 'Lainnya', 'slug' => 'tema-lainnya', 'frames' => $others,
-                'latest' => max(array_column($others, 'created'))];
-        }
+        return array_map(function (array $frame): array {
+            unset($frame['created']);
 
-        usort($themes, fn (array $a, array $b): int => strcmp($b['latest'], $a['latest']));
-
-        return array_map(function (array $theme): array {
-            unset($theme['latest']);
-            $theme['frames'] = array_map(function (array $frame): array {
-                unset($frame['created']);
-
-                return $frame;
-            }, $theme['frames']);
-
-            return $theme;
-        }, $themes);
+            return $frame;
+        }, $this->toFrames($items, $newSince));
     }
 
     /**
      * @param  array<int, array<string, mixed>>  $items
      * @return array<int, array{id: string, name: string, image: string, new: bool, created: string}>
      */
-    private function frames(array $items, Carbon $newSince): array
+    private function toFrames(array $items, Carbon $newSince): array
     {
         $frames = [];
         foreach ($items as $item) {

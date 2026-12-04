@@ -39,22 +39,22 @@ function driveFake(): void
     });
 }
 
-test('the frame catalog lists the frames of the public drive folder by theme', function () {
+test('the frame catalog shows every frame of the public drive folder in one list', function () {
     driveFake();
 
     $this->get(route('frames'))
         ->assertOk()
-        ->assertSeeText('Natal')
+        ->assertSeeText('2 frame siap dipakai')
         ->assertSeeText('Santa merah')
-        ->assertSeeText('Standar')
         ->assertSeeText('Putih polos')
+        ->assertDontSeeText('Natal')
         ->assertSeeText('BARU')
         ->assertSee('https://drive.google.com/thumbnail?id=FILESANTA0001&amp;sz=w700', false)
         ->assertDontSeeText('Catatan')
         ->assertDontSeeText('Rahasia');
 });
 
-test('the newest theme comes first and only new frames get the badge', function () {
+test('the newest frame comes first and only new frames get the badge', function () {
     driveFake();
 
     $html = $this->get(route('frames'))->getContent();
