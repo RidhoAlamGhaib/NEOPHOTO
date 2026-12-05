@@ -12,7 +12,7 @@ use Illuminate\View\View;
 class MachineStatusController extends Controller
 {
     /**
-     * Full page; refreshes itself every 30 seconds.
+     * Full page; its Update button reloads it.
      */
     public function index(BoothStatus $status): View
     {
@@ -20,7 +20,7 @@ class MachineStatusController extends Controller
     }
 
     /**
-     * Only the cards: the dashboards reload them every 30 seconds.
+     * Only the cards: the dashboards load them again when Update is pressed.
      */
     public function panel(BoothStatus $status): View
     {
