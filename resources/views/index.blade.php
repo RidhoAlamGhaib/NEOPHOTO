@@ -33,6 +33,7 @@
       --border:      #F5D0E8;
       --card-radius: 18px;
     }
+    html{scroll-padding-top:var(--sticky-navbar-height,0px)}
 .btn-floating:hover img {
   margin-bottom: -3px
 }
@@ -1420,6 +1421,19 @@
 <!-- Bootstrap JS -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.3/js/bootstrap.bundle.min.js"></script>
 <script>
+  const stickyNavbar = document.querySelector('.navbar.sticky-top');
+  if (stickyNavbar) {
+    const updateNavbarScrollOffset = () => {
+      document.documentElement.style.setProperty(
+        '--sticky-navbar-height',
+        `${stickyNavbar.getBoundingClientRect().height}px`
+      );
+    };
+
+    updateNavbarScrollOffset();
+    new ResizeObserver(updateNavbarScrollOffset).observe(stickyNavbar);
+  }
+
   const btsGiveawayCarousel = document.getElementById('btsGiveawayCarousel');
   if (btsGiveawayCarousel) {
     bootstrap.Carousel.getOrCreateInstance(btsGiveawayCarousel, { interval: false, touch: true });
