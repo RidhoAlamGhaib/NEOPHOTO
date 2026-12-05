@@ -382,3 +382,59 @@ test('admin and superadmin users can access the dashboard', function (string $ou
     'admin outlet' => 'admin',
     'superadmin outlet' => 'superadmin',
 ]);
+
+test('marketing sees the top frames and layouts picked on the booths', function () {
+    $this->travelTo(now()->setDate(2026, 12, 4)->setTime(18, 0));
+    if (! Schema::hasColumn('orders', 'booth_data')) {
+        Schema::table('orders', function (Blueprint $table): void {
+            $table->text('booth_data')->nullable();
+        });
+    }
+
+    $user = User::factory()->create(['outlet' => 'marketing']);
+    $visitor = customer::create(['name' => 'Booth visitor', 'telp' => '0844444444']);
+    $six = product::create(['name' => 'Standar 6 Foto', 'type' => '105', 'price' => '100']);
+    product::create(['name' => 'BIGROOM 6 Photos', 'type' => '105', 'price' => '100']);
+    product::create(['name' => 'Standar 4 Foto', 'type' => '103', 'price' => '100']);
+
+    $coupon = function (string $frame, string $layout, string $doneAt, string $outlet = 'Blok-M') use ($visitor, $six) {
+        $order = Order::create(['customer_id' => $visitor->id, 'order-UC' => 'c-'.uniqid(), 'status' => 'paid',
+            'outlet' => $outlet, 'created_at' => $doneAt, 'updated_at' => $doneAt]);
+        OrderItem::create(['order_id' => $order->id, 'product_id' => $six->id, 'printCount' => 2,
+            'used_frame' => $frame, 'used_layout' => $layout, 'used_done_at' => $doneAt, 'used_outlet' => $outlet]);
+    };
+    $coupon('105/NATAL 1 (Length 6 Cut)', 'Standar 6 Foto', '2026-12-04 13:00:00');
+    $coupon('105/NATAL 1 (Length 6 Cut)', 'Standar 6 Foto', '2026-12-03 15:00:00');
+    $coupon('103/NATAL 1 (Length 6 Cut)', 'Standar 4 Foto', '2026-12-02 15:00:00', 'Gancy');
+    $coupon('105/koran vintage', 'Standar 6 Foto', '2026-12-04 14:00:00');
+    $coupon('105/BTS 1 (Length 6 Cut)', 'Standar 6 Foto', '2026-10-01 14:00:00');   // outside the 7 days
+    // A code not finished yet: not counted.
+    $open = Order::create(['customer_id' => $visitor->id, 'order-UC' => 'c-open', 'status' => 'paid', 'outlet' => 'Blok-M']);
+    OrderItem::create(['order_id' => $open->id, 'product_id' => $six->id, 'used_frame' => null]);
+    // A booth QRIS session (frame name only).
+    Order::create(['customer_id' => $visitor->id, 'order-UC' => 'booth-1', 'status' => 'paid', 'outlet' => 'Blok-M',
+        'booth_data' => json_encode(['stage' => 'done', 'frame' => 'koran vintage', 'layout_name' => 'Standar 6 Foto']),
+        'created_at' => '2026-12-04 16:00:00', 'updated_at' => '2026-12-04 16:00:00']);
+
+    $this->actingAs($user)->get(route('dashboard'))
+        ->assertOk()
+        ->assertViewHas('insights', fn ($insights) => $insights['boothSessions'] === 5
+            && $insights['topFrames'][0] === ['name' => 'NATAL 1 (Length 6 Cut)',
+                'where' => 'Standar 6 Foto · BIGROOM 6 Photos, Standar 4 Foto', 'count' => 3, 'share' => 60]
+            && $insights['topFrames'][1]['name'] === 'koran vintage' && $insights['topFrames'][1]['count'] === 2
+            && count($insights['topFrames']) === 2
+            && $insights['topLayouts'] === [
+                ['name' => 'Standar 6 Foto', 'count' => 4, 'share' => 80],
+                ['name' => 'Standar 4 Foto', 'count' => 1, 'share' => 20],
+            ])
+        ->assertSee('Top frames')
+        ->assertSee('NATAL 1 (Length 6 Cut)')
+        ->assertSee('Top layouts')
+        ->assertDontSee('BTS 1');
+
+    User::factory()->create(['outlet' => 'Gancy']);
+    $this->actingAs($user)->get(route('dashboard', ['outlet' => 'Gancy', 'period' => 'weekly']))
+        ->assertOk()
+        ->assertViewHas('insights', fn ($insights) => $insights['boothSessions'] === 1
+            && $insights['topFrames'][0]['where'] === 'Standar 4 Foto');
+});

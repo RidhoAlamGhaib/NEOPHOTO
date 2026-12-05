@@ -490,8 +490,76 @@
             </div>
         </div>
 
+        @php
+            $topFrames = $insights['topFrames'] ?? [];
+            $topLayouts = $insights['topLayouts'] ?? [];
+            $maxFrame = max(1, $topFrames[0]['count'] ?? 0);
+            $maxLayout = max(1, $topLayouts[0]['count'] ?? 0);
+        @endphp
+        <div class="row">
+            <div class="col-lg-7 mb-3">
+                <div class="mi-box p-3 h-100">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <h4 class="card-title mb-0">Top frames</h4>
+                        <span class="badge mi-badge">Top {{ count($topFrames) }}</span>
+                    </div>
+                    <p class="text-muted small mb-3">
+                        Frames picked in finished booth sessions ({{ number_format($insights['boothSessions'] ?? 0) }} sessions, {{ strtolower($periodLabel) }}).
+                    </p>
+                    @forelse ($topFrames as $frame)
+                        <div class="d-flex align-items-center gap-2 mb-3">
+                            <span class="badge mi-badge">{{ $loop->iteration }}</span>
+                            <div class="flex-grow-1 min-width-0">
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span class="text-truncate" style="min-width: 0" title="{{ $frame['name'] }}{{ $frame['where'] !== '' ? ' · '.$frame['where'] : '' }}">
+                                        {{ $frame['name'] }}
+                                        @if ($frame['where'] !== '')
+                                            <small class="text-muted">· {{ $frame['where'] }}</small>
+                                        @endif
+                                    </span>
+                                    <span class="text-nowrap flex-shrink-0"><strong>{{ number_format($frame['count']) }}</strong> <small class="text-muted">{{ $frame['share'] }}%</small></span>
+                                </div>
+                                <div class="progress mi-progress" role="progressbar" aria-label="{{ $frame['name'] }} sessions" aria-valuenow="{{ $frame['count'] }}" aria-valuemin="0" aria-valuemax="{{ $maxFrame }}">
+                                    <div class="progress-bar" style="width: {{ max(3, round(($frame['count'] / $maxFrame) * 100)) }}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    @empty
+                        <p class="text-muted mi-box p-3 mb-0">No frame data for this period yet.</p>
+                    @endforelse
+                </div>
+            </div>
+
+            <div class="col-lg-5 mb-3">
+                <div class="mi-box p-3 h-100">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <h4 class="card-title mb-0">Top layouts</h4>
+                        <span class="badge mi-badge">Top {{ count($topLayouts) }}</span>
+                    </div>
+                    <p class="text-muted small mb-3">Layouts used in finished booth sessions.</p>
+                    @forelse ($topLayouts as $layout)
+                        <div class="d-flex align-items-center gap-2 mb-3">
+                            <span class="badge mi-badge">{{ $loop->iteration }}</span>
+                            <div class="flex-grow-1 min-width-0">
+                                <div class="d-flex justify-content-between gap-2">
+                                    <span class="text-truncate" style="min-width: 0">{{ $layout['name'] }}</span>
+                                    <span class="text-nowrap flex-shrink-0"><strong>{{ number_format($layout['count']) }}</strong> <small class="text-muted">{{ $layout['share'] }}%</small></span>
+                                </div>
+                                <div class="progress mi-progress" role="progressbar" aria-label="{{ $layout['name'] }} sessions" aria-valuenow="{{ $layout['count'] }}" aria-valuemin="0" aria-valuemax="{{ $maxLayout }}">
+                                    <div class="progress-bar" style="width: {{ max(3, round(($layout['count'] / $maxLayout) * 100)) }}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    @empty
+                        <p class="text-muted mi-box p-3 mb-0">No layout data for this period yet.</p>
+                    @endforelse
+                </div>
+            </div>
+        </div>
+
         <p class="text-muted small mb-0">
             Visitor counts reflect unique customers with paid orders; unpurchased walk-in visits are not currently recorded.
+            Frames and layouts come from the booths when a session finishes (booth app 2026.12.3 or newer).
         </p>
     </div>
 </section>
