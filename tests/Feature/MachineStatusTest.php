@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
 
 beforeEach(function () {
     config(['services.booth.key' => 'test-key']);
@@ -53,20 +55,45 @@ test('a machine that stops reporting shows as off with the time it was last seen
     $this->get(route('machines'))->assertSee('Belum ada mesin yang mengirim status');
 });
 
-test('the admin dashboard box lists the machines', function () {
+test('the dashboard box shows the machine cards and reloads them', function () {
     heartbeat(['paper_left' => 12]);
 
     $html = view('dashboard.partials.machine-status')->render();
 
     expect($html)->toContain('Kondisi Mesin')
         ->toContain('NEO-BM-01')
-        ->toContain('text-warning fw-bold">12<')
+        ->toContain('mp-lv-low')
+        ->toContain(route('machines.panel'))
         ->toContain(route('machines'));
+
+    $this->actingAs(User::factory()->create(['outlet' => 'Neo Soho']))
+        ->get(route('machines.panel'))
+        ->assertOk()
+        ->assertSee('NEO-BM-01')
+        ->assertDontSee('<html', false);
 });
 
-test('marketing and outlet staff cannot open the machine page', function () {
+test('the marketing dashboard shows the machines too', function () {
+    // Columns the live database has but the migrations do not (as in MarketingDashboardTest).
+    Schema::table('order_items', fn (Blueprint $table) => $table->unsignedInteger('printType')->nullable());
+    Schema::table('orders', fn (Blueprint $table) => $table->string('outlet')->nullable());
+    heartbeat([]);
+
     $this->actingAs(User::factory()->create(['outlet' => 'marketing']))
-        ->get(route('machines'))->assertRedirect(route('dashboard'));
-    $this->actingAs(User::factory()->create(['outlet' => 'Neo Soho']))
-        ->get(route('machines'))->assertRedirect('/login');
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertSee('Kondisi Mesin')
+        ->assertSee('NEO-BM-01');
+});
+
+test('every signed-in user can open the machine page, guests cannot', function () {
+    heartbeat([]);
+
+    foreach (['marketing', 'Neo Soho', 'admin'] as $outlet) {
+        $this->actingAs(User::factory()->create(['outlet' => $outlet]))
+            ->get(route('machines'))->assertOk()->assertSee('NEO-BM-01');
+    }
+    auth()->logout();
+    $this->get(route('machines'))->assertRedirect();
+    $this->get(route('machines.panel'))->assertRedirect();
 });

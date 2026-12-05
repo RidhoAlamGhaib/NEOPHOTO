@@ -71,7 +71,10 @@ Route::get('/dashboard/export-orders', [CustomerController::class, 'export'])
     ->middleware(['auth', EnsureDashboardAccess::class]);
 Route::get('/dashboard/machines', [MachineStatusController::class, 'index'])
     ->name('machines')
-    ->middleware(['auth', EnsureDashboardAccess::class]);
+    ->middleware('auth');
+Route::get('/dashboard/machines/panel', [MachineStatusController::class, 'panel'])
+    ->name('machines.panel')
+    ->middleware(['auth', 'throttle:120,1,machines-panel']);
 Route::get('/dashboard/export-code-usage', [BoothUsageController::class, 'export'])
     ->name('booth-usage.export')
     ->middleware(['auth', EnsureDashboardAccess::class]);
