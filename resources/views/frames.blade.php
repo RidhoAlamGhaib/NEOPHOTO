@@ -17,20 +17,15 @@
     body{margin:0;font-family:'Nunito',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--text);background:#fff}
     a{color:inherit;text-decoration:none}
     .wrap{max-width:1200px;margin:0 auto;padding:0 16px}
-    .nav{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.96);box-shadow:0 2px 18px rgba(255,107,174,.1)}
-    .nav .wrap{display:flex;align-items:center;gap:16px;min-height:64px}
-    .nav img{width:160px;height:auto;display:block}
-    .nav-links{display:flex;gap:18px;margin-left:auto;font-size:14px;font-weight:800}
-    .nav-links a:hover,.nav-links .on{color:var(--pink-dark)}
     .btn-neo{display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:99px;background:linear-gradient(135deg,var(--pink),var(--pink-dark));color:#fff;font-size:14px;font-weight:900}
-    .btn-neo svg{width:16px;height:16px}
-    @media (max-width:640px){.nav-links .hide-sm{display:none}.nav .btn-neo{display:none}.nav img{width:140px}}
+    .btn-neo:hover{color:#fff}
+    .back-home{display:flex;justify-content:center;padding-bottom:24px}
     .hero{padding:40px 0 22px;background:linear-gradient(140deg,#FFF0F7 0%,#fff 60%,#E9FBF8 100%)}
     .tag{display:inline-block;padding:6px 14px;border-radius:99px;background:var(--pink-light);color:var(--pink-dark);font-size:12px;font-weight:900;letter-spacing:.04em}
     .hero h1{margin:14px 0 8px;color:var(--dark);font-family:'Fredoka One','Nunito',system-ui,sans-serif;font-size:clamp(30px,5.5vw,56px);line-height:1.05}
     .hero h1 span{color:var(--pink)}
     .hero p{max-width:620px;margin:0;color:var(--muted);font-size:16px;line-height:1.65}
-    .chips{position:sticky;top:64px;z-index:5;display:flex;gap:8px;overflow-x:auto;padding:12px 0;background:#fff}
+    .chips{position:sticky;top:0;z-index:5;display:flex;gap:8px;overflow-x:auto;padding:12px 0;background:#fff}
     .chips a{flex:none;padding:7px 14px;border:1px solid var(--border);border-radius:99px;font-size:13px;font-weight:800;white-space:nowrap}
     .chips a:hover{border-color:var(--pink);color:var(--pink-dark)}
     .pack{padding-top:18px;scroll-margin-top:120px}
@@ -47,32 +42,15 @@
     .empty{max-width:560px;margin:36px auto;padding:30px;border:1px dashed var(--border);border-radius:20px;text-align:center;color:var(--muted);font-weight:800}
     .note{display:flex;gap:10px;align-items:flex-start;margin:26px 0 48px;padding:18px 20px;border-radius:16px;background:var(--pink-bg);font-weight:700;line-height:1.5}
     .note svg{flex:none;width:20px;height:20px;margin-top:2px;color:var(--pink-dark)}
-    .foot{padding:22px 0;background:var(--dark);color:rgba(255,255,255,.75);font-size:14px;text-align:center}
+    .foot{padding:22px 0;color:var(--muted);font-size:12px;text-align:center}
   </style>
 </head>
 <body>
-<header class="nav">
-  <div class="wrap">
-    <a href="{{ route('index') }}" aria-label="Neo Photo Indonesia — Beranda">
-      <img src="{{ asset('assets/img/logoNeo.png') }}" width="160" height="24" alt="Neo Photo Indonesia"/>
-    </a>
-    <nav class="nav-links" aria-label="Navigasi">
-      <a class="hide-sm" href="{{ route('index') }}">Beranda</a>
-      <a class="on" href="{{ route('frames') }}">Katalog Frame</a>
-      <a class="hide-sm" href="{{ route('about') }}">Tentang Kami</a>
-    </nav>
-    <a class="btn-neo" href="{{ route('index') }}#outlet">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z"/></svg>
-      Temukan Outlet
-    </a>
-  </div>
-</header>
-
 <main>
   <section class="hero">
     <div class="wrap">
-      <span class="tag">KATALOG FRAME</span>
-      <h1>Pilih frame favoritmu <span>sebelum datang</span></h1>
+      <!-- <span class="tag">KATALOG FRAME</span> -->
+      <h1>Pilih frame favoritmu <span>sebelum foto</span></h1>
       @if ($count > 0)
         <p>{{ $count }} frame siap dipakai di booth, dikelompokkan per paket. Label <b>BARU</b> = frame yang masuk dalam {{ $newDays }} hari terakhir. Daftar ini ikut berubah sendiri setiap ada frame baru.</p>
       @else
@@ -122,6 +100,14 @@
   </div>
 </main>
 
-<footer class="foot">© {{ date('Y') }} PT. Neo Photo Indonesia</footer>
+<div class="wrap back-home">
+  <a class="btn-neo" href="{{ route('index') }}">Kembali ke halaman utama</a>
+</div>
+
+<footer class="foot">
+  <div class="wrap">
+    © {{ date('Y') }} Neo Photo Indonesia. All rights reserved.
+  </div>
+</footer>
 </body>
 </html>

@@ -29,10 +29,6 @@
     html{scroll-behavior:smooth}
     body{margin:0;font-family:'Nunito',sans-serif;color:var(--text);background:#fff}
     a{text-decoration:none}
-    .about-nav{background:rgba(255,255,255,.94);box-shadow:0 2px 18px rgba(255,107,174,.1)}
-    .about-nav .nav-link{color:var(--text);font-size:14px;font-weight:800}
-    .about-nav .nav-link:hover,.about-nav .nav-link.active{color:var(--pink-dark)}
-    .brand-logo{width:205px;height:auto}
     .section-tag{display:inline-block;padding:6px 15px;border-radius:99px;background:var(--pink-light);color:var(--pink-dark);font-size:12px;font-weight:900;letter-spacing:.04em}
     .section-title{font-family:'Fredoka One',cursive;color:var(--dark);font-size:clamp(28px,4vw,42px)}
     .section-title span{color:var(--pink)}
@@ -84,7 +80,7 @@
     .contact-section h2{color:#fff;font-family:'Fredoka One',cursive;font-size:clamp(28px,4vw,40px)}
     .contact-link{display:inline-flex;align-items:center;gap:9px;margin:7px 12px;color:#fff;font-weight:800}
     .contact-link:hover{color:#fff;text-decoration:underline}
-    .about-footer{padding:22px 0;color:var(--muted);font-size:12px}
+    .about-footer{padding:22px 0;color:var(--muted);font-size:12px;text-align:center}
     @media(max-width:767.98px){
       .about-hero{padding:60px 0}
       .about-section{padding:58px 0}
@@ -99,26 +95,6 @@
   </style>
 </head>
 <body>
-<nav class="navbar navbar-expand-lg sticky-top about-nav">
-  <div class="container">
-    <a class="navbar-brand" href="{{ route('index') }}" aria-label="Neo Photo Indonesia — Beranda">
-      <img class="brand-logo" src="{{ asset('assets/img/logoNeo.png') }}" alt="Neo Photo Indonesia"/>
-    </a>
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#aboutNav" aria-controls="aboutNav" aria-expanded="false" aria-label="Buka navigasi">
-      <i class="fa-solid fa-bars" style="color:var(--pink-dark)"></i>
-    </button>
-    <div class="collapse navbar-collapse" id="aboutNav">
-      <ul class="navbar-nav mx-auto gap-lg-3">
-        <li class="nav-item"><a class="nav-link" href="{{ route('index') }}">Beranda</a></li>
-        <li class="nav-item"><a class="nav-link active" href="#about">Tentang Kami</a></li>
-        <li class="nav-item"><a class="nav-link" href="#journey">Perjalanan</a></li>
-        <li class="nav-item"><a class="nav-link" href="#vision">Visi</a></li>
-      </ul>
-      <a class="btn-neo mt-3 mt-lg-0" href="{{ route('index') }}#outlet"><i class="fa-solid fa-location-dot"></i>Temukan Outlet</a>
-    </div>
-  </div>
-</nav>
-
 <main>
   <section class="about-hero" id="about">
     <div class="container">
@@ -294,11 +270,9 @@
 </main>
 
 <footer class="about-footer">
-  <div class="container d-flex flex-wrap justify-content-between gap-2">
-    <span>© {{ date('Y') }} PT. Neo Photo Indonesia</span>
-    <a href="{{ route('index') }}" style="color:var(--pink-dark);font-weight:800">Beranda Neo Photo</a>
+  <div class="container">
+    © {{ date('Y') }} PT. Neo Photo Indonesia
   </div>
 </footer>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.3/js/bootstrap.bundle.min.js"></script>
 </body>
 </html>

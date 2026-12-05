@@ -515,9 +515,39 @@
     .btn-close-custom:hover { background: #f3f4f6; }
     .btn-close-custom svg  { stroke: #0E3142; stroke-width: 2; }
 
+    /* ── BTS GIVEAWAY ────────────────────────────── */
+    .bts-giveaway-section{
+      --bts-giveaway-red:#B10E1E;
+      --bts-giveaway-red-dark:#8D0A16;
+      --bts-giveaway-black:#171717;
+      padding:32px 0;background:linear-gradient(130deg,#fff,#f4f4f4 52%,#fff)
+    }
+    .bts-giveaway-card{overflow:hidden;background:#fff;border:6px solid var(--bts-giveaway-red);border-radius:2px;box-shadow:0 16px 42px rgba(0,0,0,.12)}
+    .bts-giveaway-artwork{height:100%;padding:20px;background:linear-gradient(145deg,#fff,#f0f0f0);display:flex;flex-direction:column;justify-content:center}
+    .bts-giveaway-carousel{width:100%;margin:0 auto}
+    .bts-giveaway-carousel .carousel-item img{display:block;width:100%;height:auto}
+    .bts-giveaway-artwork-hint{margin:10px 0 0;padding:6px 12px;border:1px solid var(--bts-giveaway-red);border-radius:99px;background:#fff;text-align:center;color:var(--bts-giveaway-black);font-size:12px;font-weight:700}
+    .bts-giveaway-copy{padding:32px 36px}
+    .bts-giveaway-eyebrow{display:inline-flex;align-items:center;gap:7px;margin-bottom:10px;color:var(--bts-giveaway-red);font-size:13px;font-weight:900;letter-spacing:.07em;text-transform:uppercase}
+    .bts-giveaway-heading{margin:0 0 10px;color:var(--bts-giveaway-black);font-family:'Fredoka One',cursive;font-size:clamp(28px,3vw,40px);line-height:1.12}
+    .bts-giveaway-heading span{color:var(--bts-giveaway-red)}
+    .bts-giveaway-intro{margin:0 0 18px;color:#383838;font-size:15px;line-height:1.6}
+    .bts-giveaway-period{display:inline-flex;align-items:center;gap:8px;margin-bottom:20px;padding:8px 14px;border:1px solid var(--bts-giveaway-red);border-radius:99px;background:#fff;color:var(--bts-giveaway-black);font-size:13px;font-weight:900}
+    .bts-giveaway-subheading{margin:0 0 11px;color:var(--bts-giveaway-black);font-size:15px;font-weight:900}
+    .bts-giveaway-rules{display:grid;gap:9px;margin:0 0 18px;padding:0;list-style:none}
+    .bts-giveaway-rules li{display:flex;align-items:flex-start;gap:9px;color:#262626;font-size:13px;line-height:1.5}
+    .bts-giveaway-rules i{margin-top:3px;color:var(--bts-giveaway-red)}
+    .bts-giveaway-socials{display:flex;flex-wrap:wrap;gap:10px}
+    .bts-giveaway-socials a{font-size:12px}
+    .bts-giveaway-socials .btn-neo-primary{background:linear-gradient(135deg,#B10E1E,#8D0A16);box-shadow:0 4px 14px rgba(177,14,30,.3)}
+    .bts-giveaway-socials .btn-neo-primary:hover{background:linear-gradient(135deg,#8D0A16,#171717);box-shadow:0 8px 22px rgba(177,14,30,.38)}
+    .bts-giveaway-socials .btn-neo-outline{color:var(--bts-giveaway-red);border-color:var(--bts-giveaway-red)}
+    .bts-giveaway-socials .btn-neo-outline:hover{background:var(--bts-giveaway-red);border-color:var(--bts-giveaway-red);color:#fff}
+
     /* ── RESPONSIVE TWEAKS ───────────────────────── */
     @media(max-width:768px){
       .hero{padding:50px 0 0}
+      .bts-giveaway-copy{padding:28px}
       .footer-bar .policy{display:none}
       .collab-banner::before{display:none}
       .footer-bar .d-flex{flex-wrap:wrap;gap:8px!important}
@@ -527,6 +557,12 @@
     }
     @media(max-width:576px){
       .hero-stats{justify-content:center}
+      .bts-giveaway-section{padding:20px 0}
+      .bts-giveaway-artwork{padding:16px}
+      .bts-giveaway-carousel{max-width:260px}
+      .bts-giveaway-copy{padding:22px}
+      .bts-giveaway-heading{font-size:30px}
+      .bts-giveaway-period{font-size:12px}
       .footer-bar h5{display:none}
     }
   </style>
@@ -551,9 +587,8 @@
 
     <div class="collapse navbar-collapse" id="mainNav">
       <ul class="navbar-nav mx-auto gap-1">
-        <li class="nav-item"><a class="nav-link active" href="#">Home</a></li>
-        <li class="nav-item"><a class="nav-link" href="#frames">Frame</a></li>
-        <li class="nav-item"><a class="nav-link" href="#experiences">Experiences</a></li>
+        <li class="nav-item"><a class="nav-link active" href="#home">Home</a></li>
+        <li class="nav-item"><a class="nav-link" href="#frames">Frames</a></li>
         <li class="nav-item"><a class="nav-link" href="#outlet">Outlet</a></li>
         <li class="nav-item"><a class="nav-link" href="#activation">Activation</a></li>
         <li class="nav-item"><a class="nav-link" href="#partnership">Kemitraan</a></li>
@@ -583,6 +618,52 @@
     </div>
   </div>
 </nav>
+
+<!-- ══ BTS GIVEAWAY ════════════════════════════════ -->
+<section class="bts-giveaway-section" aria-labelledby="bts-giveaway-heading">
+  <div class="container">
+    <div class="bts-giveaway-card">
+      <div class="row g-0 align-items-stretch">
+        <div class="col-lg-5">
+          <div class="bts-giveaway-artwork">
+            <div id="btsGiveawayCarousel" class="carousel slide bts-giveaway-carousel" data-bs-touch="true" data-bs-interval="false" role="region" aria-roledescription="carousel" aria-label="Poster giveaway BTS">
+              <div class="carousel-inner">
+                <div class="carousel-item active">
+                  <img src="{{ asset('img/bts-giveaway-poster.jpeg') }}" alt="Calling all ARMY! BTS giveaway for an Official Light Stick Ver.4, periode 20 November sampai 20 Desember 2026" fetchpriority="high">
+                </div>
+                <div class="carousel-item">
+                  <img src="{{ asset('img/bts-giveaway-terms.jpeg') }}" alt="Syarat BTS giveaway: transaksi Paket Khusus BTS, ikuti Instagram dan TikTok Neo Photo, serta unggah Instagram Story" loading="lazy">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-7">
+          <div class="bts-giveaway-copy">
+            <span class="bts-giveaway-eyebrow"><i class="fas fa-sparkles" aria-hidden="true"></i> Calling all ARMY!</span>
+            <h2 class="bts-giveaway-heading" id="bts-giveaway-heading">Menangkan <span>BTS Official Light Stick Ver.4</span></h2>
+            <p class="bts-giveaway-intro">Ikuti raffle spesial Neo Photo dan bawa pulang light stick impianmu.</p>
+            <div class="bts-giveaway-period"><i class="far fa-calendar" aria-hidden="true"></i> PERIODE 20 NOV - 20 DES 2026</div>
+
+            <h3 class="bts-giveaway-subheading">SYARAT &amp; KETENTUAN</h3>
+            <ul class="bts-giveaway-rules">
+              <li><i class="fas fa-check-circle" aria-hidden="true"></i><span>Customer wajib melakukan minimal 1x transaksi dengan “<strong>Paket Khusus BTS</strong>”</span></li>
+              <li><i class="fas fa-check-circle" aria-hidden="true"></i><span>Customer akan mendapatkan kesempatan untuk mengikuti Raffle yang akan diundi di tanggal <strong>21 Desember 2026</strong> untuk memenangkan 1 Lightstick BTS ver.4 untuk 2 pemenang (masing-masing untuk 1 customer cabang <strong>Gandaria City</strong> dan 1 customer cabang <strong>Plaza Blok M</strong>)</span></li>
+              <li><i class="fas fa-check-circle" aria-hidden="true"></i><span>Wajib follow instagram <strong>@neophotoindonesia</strong> dan Tiktok <strong>@neo.photo.id</strong></span></li>
+              <li><i class="fas fa-check-circle" aria-hidden="true"></i><span>Wajib memposting 1x IG Story dan tag mention <strong>@neophotoindonesia</strong></span></li>
+              <li><i class="fas fa-check-circle" aria-hidden="true"></i><span>Akun Instagram tidak di “private” selama event berlangsung</span></li>
+            </ul>
+
+            <div class="bts-giveaway-socials">
+              <a class="btn-neo-primary" href="https://www.instagram.com/neophotoindonesia/" target="_blank" rel="noopener noreferrer"><i class="fab fa-instagram" aria-hidden="true"></i> Ikuti Instagram</a>
+              <a class="btn-neo-outline" href="https://www.tiktok.com/@neo.photo.id" target="_blank" rel="noopener noreferrer"><i class="fab fa-tiktok" aria-hidden="true"></i> Ikuti TikTok</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
 
 <!-- ══ FLOATING WHATSAPP BUTTON ════════════════════ -->
 <a class="d-flex justify-content-center align-items-center" target="_blank">
@@ -875,10 +956,10 @@
 
       <!-- Copy -->
       <div class="col-lg-6">
-        <div class="d-inline-flex align-items-center gap-2 bg-white border px-3 py-2 rounded-pill mb-4" style="border-color:var(--pink-light)!important;box-shadow:0 4px 12px rgba(255,107,174,.1)">
+        <!-- <div class="d-inline-flex align-items-center gap-2 bg-white border px-3 py-2 rounded-pill mb-4" style="border-color:var(--pink-light)!important;box-shadow:0 4px 12px rgba(255,107,174,.1)">
           <div class="pulse-dot"></div>
           <span style="font-size:12px;font-weight:800;color:var(--pink)">📍 Tersedia di Kota-Kota Besar se-Indonesia</span>
-        </div>
+        </div> -->
 
         <h1 class="font-fredoka mb-3" style="font-size:clamp(36px,5vw,54px);color:var(--dark);line-height:1.1">
           Abadikan<br/><span style="color:var(--pink)">Momen Terbaik</span><br/>Bersama Kamu!
@@ -890,7 +971,7 @@
 
         <div class="d-flex flex-wrap gap-3 mb-4">
           <a href="#outlet" class="btn-neo-primary"><i class="fas fa-camera"></i> Cari Outlet</a>
-          <a href="#frames" class="btn-neo-outline">Lihat Frame ✨</a>
+          <a href="{{ route('frames') }}" class="btn-neo-outline">Lihat Frame ✨</a>
         </div>
 
         <div class="hero-stats d-flex align-items-center gap-4">
@@ -923,7 +1004,7 @@
 
         <div class="hero-booth w-100" style="max-width:300px">
             <img src="assets/img/High-Angle.png" alt="High Angle Frame"/>
-          <a type="button" href="#outlet" class="booth-label">📸 Mulai Foto</a>
+          <!-- <a type="button" href="#outlet" class="booth-label">📸 Mulai Foto</a> -->
         </div>
 
         <div class="floating-card align-self-end me-lg-5 delay-1">
@@ -961,107 +1042,33 @@
 </div>
 
 <!-- ══ FRAMES ══════════════════════════════════════ -->
-<section class="py-5 bg-pink-bg" id="frames">
+<section class="py-5 bg-white" id="frames">
   <div class="container">
     <div class="d-flex justify-content-between align-items-end mb-4 flex-wrap gap-3">
       <div>
-        <div class="section-tag mb-2">️ Koleksi Frame</div>
-        <h2 class="section-title mb-1">Pilih <span>Frame</span> Favoritmu</h2>
-        <p style="font-size:14px;color:var(--muted);margin:0">Ratusan pilihan frame unik untuk setiap momen spesialmu</p>
+        <!-- <div class="section-tag mb-2">✨ Pengalaman</div> -->
+        <h2 class="section-title mb-1">Pilih <span>frame</span> favoritmu</h2>
+        <p style="font-size:14px;color:var(--muted);margin:0">Ratusan pilihan frame untuk setiap momen</p>
       </div>
-      <!--<a href="#" class="see-all">Lihat Semua <i class="fas fa-arrow-right"></i></a>-->
-    </div>
-
-    <div class="row g-4">
-      <div class="col-sm-6 col-lg-4">
-        <div class="frame-card">
-          <div class="frame-img" style="background:linear-gradient(135deg,#FFD6EC,#FFB3D9)">
-            <img src="assets/HOMEPAGE/FRAME/COVER-FRAME/originalv2.jpg" alt="Original Frame"/>
-            <div class="frame-type-badge">Original</div>
-          </div>
-          <div class="frame-info">
-            <h5>Original Neophoto</h5>
-            <p>Frame Original Untuk Kamu</p>
-            <div class="d-flex justify-content-between align-items-center">
-              <div class="d-flex gap-2">
-                  <span class="cut-tag">All Version</span>
-              </div>
-              <span class="frame-price">Rp 45K</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="col-sm-6 col-lg-4">
-        <div class="frame-card">
-          <div class="frame-img" style="background:linear-gradient(135deg,#C8F5EE,#8EE8DC);font-size:60px">
-                <img src="assets/HOMEPAGE/FRAME/COVER-FRAME/collabv2.jpg" alt="Collab Frames"/>
-            <div class="frame-type-badge">Collab's</div>
-          </div>
-          <div class="frame-info">
-            <h5>Collaboration Frames</h5>
-            <p>Kolaborasi Dari Fandom Seluruh Indonesia</p>
-            <div class="d-flex justify-content-between align-items-center">
-              <div class="d-flex gap-2">
-                <span class="cut-tag">All Version</span>
-              </div>
-              <span class="frame-price">Rp 45K</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="col-sm-6 col-lg-4">
-        <div class="frame-card">
-          <div class="frame-img" style="background:linear-gradient(135deg,#EDD9FF,#D4AAFF);font-size:60px">
-            <img src="assets/HOMEPAGE/FRAME/COVER-FRAME/seasonalv2.jpg" alt="Seasonal Frames"/>
-            <div class="frame-type-badge">Seasonal</div>
-          </div>
-          <div class="frame-info">
-            <h5>Seasonal Frames</h5>
-            <p>Rayakan Hari Hari Besar-mu di Neophoto</p>
-            <div class="d-flex justify-content-between align-items-center">
-              <div class="d-flex gap-2">
-                <span class="cut-tag">All Version</span>
-              </div>
-              <span class="frame-price">Rp 45K</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ══ EXPERIENCES ══════════════════════════════════ -->
-<section class="py-5 bg-white" id="experiences">
-  <div class="container">
-    <div class="d-flex justify-content-between align-items-end mb-4 flex-wrap gap-3">
-      <div>
-        <div class="section-tag mb-2">✨ Pengalaman</div>
-        <h2 class="section-title mb-1">Pengalaman <span>Seru</span> di Neo Photo</h2>
-        <p style="font-size:14px;color:var(--muted);margin:0">Lebih dari sekadar foto — ini tentang kenangan</p>
-      </div>
-      <!--<a href="#" class="see-all">Lihat Semua <i class="fas fa-arrow-right"></i></a>-->
     </div>
 
     <div class="row g-4 mb-4 d-flex align-items-center justify-content-center">
   <div class="col-sm-6 col-lg-4 d-flex justify-content-center">
     <div class="hero-booth mx-auto" style="max-width:300px">
       <img src="assets/HOMEPAGE/EXPERIENCEv3/1.png" alt="High Angle Frame"/>
-      <a type="button" href="#outlet" class="booth-label">📸 Mulai Foto</a>
+      <!-- <a type="button" href="#outlet" class="booth-label">📸 Mulai Foto</a> -->
     </div>
   </div>
   <div class="col-sm-6 col-lg-4 d-flex justify-content-center">
     <div class="hero-booth mx-auto" style="max-width:300px">
       <img src="assets/HOMEPAGE/EXPERIENCEv3/2.png" alt="High Angle Frame"/>
-      <a type="button" href="#outlet" class="booth-label">📸 Mulai Foto</a>
+      <!-- <a type="button" href="#outlet" class="booth-label">📸 Mulai Foto</a> -->
     </div>
   </div>
   <div class="col-sm-6 col-lg-4 d-flex justify-content-center">
     <div class="hero-booth mx-auto" style="max-width:300px">
       <img src="assets/HOMEPAGE/EXPERIENCEv3/bigroom.png" alt="High Angle Frame"/>
-      <a type="button" href="#outlet" class="booth-label">📸 Mulai Foto</a>
+      <!-- <a type="button" href="#outlet" class="booth-label">📸 Mulai Foto</a> -->
     </div>
   </div>
 
@@ -1087,6 +1094,9 @@
   </div>
 </div>
 
+    <div class="text-center mt-4">
+      <a href="{{ route('frames') }}" class="btn-neo-primary">Lihat Semua Frame <i class="fas fa-arrow-right" aria-hidden="true"></i></a>
+    </div>
   </div>
 </section>
 
@@ -1124,7 +1134,7 @@
   <div class="container">
     <div class="d-flex justify-content-between align-items-end mb-4 flex-wrap gap-3">
       <div>
-        <div class="section-tag mb-2">📍 Outlet Kami</div>
+        <!-- <div class="section-tag mb-2">📍 Outlet Kami</div> -->
         <h2 class="section-title mb-1">Temukan <span>Outlet</span> Terdekat</h2>
         <p style="font-size:14px;color:var(--muted);margin:0">Tersebar di 20+ kota besar di seluruh Indonesia</p>
       </div>
@@ -1188,7 +1198,7 @@
   <div class="container">
     <div class="d-flex justify-content-between align-items-end mb-4 flex-wrap gap-3">
       <div>
-        <div class="section-tag mb-2">🎉 Promo & Aktivasi</div>
+        <!-- <div class="section-tag mb-2">🎉 Promo & Aktivasi</div> -->
         <h2 class="section-title mb-1">Promo <span>Spesial</span> Untuk Kamu</h2>
         <p style="font-size:14px;color:var(--muted);margin:0">Jangan sampai ketinggalan penawaran terbaik!</p>
       </div>
@@ -1264,7 +1274,7 @@
   <div class="container">
     <div class="row align-items-center g-5">
       <div class="col-lg-6">
-        <div class="section-tag mb-2">🤝 Kemitraan</div>
+        <!-- <div class="section-tag mb-2">🤝 Kemitraan</div> -->
         <h2 class="section-title mb-1">Mau bergabung?</h2>
         <p class="mb-4" style="font-size:14px;color:var(--muted)">Kami hadir dengan konsep yang berbeda dan pengalaman yang tak terlupakan</p>
 
@@ -1395,7 +1405,7 @@
 </footer>
 
 <!-- ══ STICKY FRANCHISE BAR ═════════════════════════ -->
-<div class="footer-bar">
+<!-- <div class="footer-bar">
   <div class="container">
     <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
       <h5>Gabung Kemitraan</h5>
@@ -1405,11 +1415,16 @@
       </div>
     </div>
   </div>
-</div>
+</div> -->
 
 <!-- Bootstrap JS -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.3/js/bootstrap.bundle.min.js"></script>
 <script>
+  const btsGiveawayCarousel = document.getElementById('btsGiveawayCarousel');
+  if (btsGiveawayCarousel) {
+    bootstrap.Carousel.getOrCreateInstance(btsGiveawayCarousel, { interval: false, touch: true });
+  }
+
   /* Active nav on scroll */
   const sections  = document.querySelectorAll('section[id]');
   const navLinks  = document.querySelectorAll('.nav-link');
