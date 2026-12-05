@@ -24,11 +24,12 @@
       <p class="sub">Status terakhir tiap booth (dikirim tiap 1 menit). Tekan Update untuk data terbaru.</p>
     </div>
     <div class="acts">
-      <a class="back upd" href="{{ route('machines') }}">Update</a>
+      <a class="back upd" href="{{ route('machines') }}"
+         onclick="this.href += '?outlet=' + encodeURIComponent(window.__mpOutlet !== undefined ? window.__mpOutlet : ((document.querySelector('.mp') || {dataset: {}}).dataset.selected || ''))">Update</a>
       <a class="back" href="{{ route('dashboard') }}">← Dashboard</a>
     </div>
   </header>
-  @include('dashboard.partials.machines-panel')
+  @include('dashboard.partials.machines-panel', ['selected' => $selected ?? ''])
 </div>
 </body>
 </html>

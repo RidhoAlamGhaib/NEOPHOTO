@@ -23,7 +23,7 @@ test('a booth needs the api key and a machine name to report', function () {
     heartbeat(['machine' => ''])->assertUnprocessable();
 });
 
-test('admins see which machines run and how much paper is left', function () {
+test('machines are shown per outlet, each with its own totals', function () {
     heartbeat([])->assertOk()->assertJson(['ok' => true]);
     heartbeat(['machine' => 'NEO-G-02', 'outlet' => 'Gancy', 'state' => 'session',
         'screen' => 'Customer: sesi foto', 'paper_left' => 30, 'printer' => 'Siap']);
@@ -32,12 +32,31 @@ test('admins see which machines run and how much paper is left', function () {
     $this->actingAs(User::factory()->create(['outlet' => 'admin']))
         ->get(route('machines'))
         ->assertOk()
-        ->assertSeeInOrder(['Blok-M', 'NEO-BM-01', 'Siap', '420', '700', 'NEO-BM-H02', 'Perlu dicek', 'Habis', 'Gancy', 'NEO-G-02', 'Ada customer', '30'])
-        ->assertSee('Customer: sesi foto')
-        ->assertSee('3</b>/ 3 menyala', false)
-        ->assertSee('2</b>kertas menipis', false)
-        ->assertSee('1</b>printer bermasalah', false)
+        ->assertSeeInOrder(['Semua outlet', '3/3', 'Blok-M', '2/2', 'Gancy', '1/1'])
+        ->assertSeeInOrder(['data-outlet="Blok-M"', '2</b>/ 2 menyala', '0</b>ada customer', '1</b>kertas menipis',
+            '1</b>printer bermasalah', 'NEO-BM-01', 'Siap', '420', '700', 'NEO-BM-H02', 'Perlu dicek', 'Habis'], false)
+        ->assertSeeInOrder(['data-outlet="Gancy"', '1</b>/ 1 menyala', '1</b>ada customer', '1</b>kertas menipis',
+            '0</b>printer bermasalah', 'NEO-G-02', 'Ada customer', 'Customer: sesi foto', '30'], false)
         ->assertSee('2026.12.3');
+});
+
+test('one outlet can be picked and stays picked after Update', function () {
+    heartbeat([]);
+    heartbeat(['machine' => 'NEO-G-02', 'outlet' => 'Gancy']);
+    $this->actingAs(User::factory()->create(['outlet' => 'admin']));
+
+    $page = $this->get(route('machines', ['outlet' => 'Gancy']))->assertOk()->getContent();
+    expect($page)->toContain('class="mp-chip on" data-o="Gancy"')
+        ->toMatch('/data-outlet="Blok-M"\s+style="display:none"/')
+        ->not->toMatch('/data-outlet="Gancy"\s+style="display:none"/');
+
+    $panel = $this->get(route('machines.panel', ['outlet' => 'Gancy']))->assertOk()->getContent();
+    expect($panel)->toMatch('/data-outlet="Blok-M"\s+style="display:none"/');
+
+    // An outlet that does not exist shows everything.
+    expect($this->get(route('machines', ['outlet' => 'Nope']))->getContent())
+        ->toContain('class="mp-chip on" data-o=""')
+        ->not->toContain('style="display:none"');
 });
 
 test('a machine that stops reporting shows as off with the time it was last seen', function () {
@@ -49,7 +68,7 @@ test('a machine that stops reporting shows as off with the time it was last seen
         ->assertOk()
         ->assertSee('Mati / offline')
         ->assertSee('Terakhir terlihat 5 menit lalu')
-        ->assertSee('0</b>/ 1 menyala', false);
+        ->assertSee('0/1');
 
     $this->travel(31)->days();
     $this->get(route('machines'))->assertSee('Belum ada mesin yang mengirim status');

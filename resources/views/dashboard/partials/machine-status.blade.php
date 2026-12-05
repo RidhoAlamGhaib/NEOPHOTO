@@ -10,7 +10,7 @@
                             onclick="(function (b) {
                                 var el = document.getElementById('machines-panel');
                                 b.disabled = true; b.textContent = 'Memuat…';
-                                fetch(b.dataset.url, {headers: {'X-Requested-With': 'XMLHttpRequest'}, credentials: 'same-origin'})
+                                fetch(b.dataset.url + '?outlet=' + encodeURIComponent(window.__mpOutlet !== undefined ? window.__mpOutlet : ((document.querySelector('.mp') || {dataset: {}}).dataset.selected || '')), {headers: {'X-Requested-With': 'XMLHttpRequest'}, credentials: 'same-origin'})
                                     .then(function (r) { return r.ok ? r.text() : null; })
                                     .then(function (html) { if (html) el.innerHTML = html; })
                                     .catch(function () {})

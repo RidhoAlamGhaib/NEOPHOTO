@@ -2,18 +2,24 @@
 @php
     $label = ['idle' => 'Siap', 'session' => 'Ada customer', 'admin' => 'Menu admin', 'problem' => 'Perlu dicek', 'off' => 'Mati / offline'];
     $online = collect($machines)->where('online', true)->count();
-    $busy = collect($machines)->where('status', 'session')->count();
-    $lowPaperCount = collect($machines)->where('online', true)->whereIn('paper_level', ['low', 'empty'])->count();
-    $printerBad = collect($machines)->where('online', true)->where('printer_ok', false)->count();
 @endphp
-<div class="mp">
+<div class="mp" data-selected="{{ $selected ?? '' }}">
 <style>
 .mp{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--ink)}
 .mp{--ink:#2D1B3D;--muted:#7A608C;--line:#F2DCEB;--bg:#FFF6FA;--ok:#1E8E5A;--ok-bg:#E3F7EF;--warn:#B76200;--warn-bg:#FFF1DE;--bad:#B3203F;--bad-bg:#FDE7EC;--busy:#5B3FD1;--busy-bg:#ECE8FF;--off:#8A8496;--off-bg:#F0EEF3}
-.mp-sum{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
-.mp-pill{padding:8px 14px;border-radius:12px;background:#fff;border:1px solid var(--line);font-size:14px;font-weight:700}
-.mp-pill b{font-size:18px;margin-right:4px}
-.mp-h{margin:22px 0 10px;font-size:16px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.mp-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.mp-chip{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border:1px solid var(--line);border-radius:99px;background:#fff;color:var(--ink);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.mp-chip span{color:var(--muted);font-weight:600}
+.mp-chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.mp-chip.on span{color:rgba(255,255,255,.75)}
+.mp-dot{width:8px;height:8px;border-radius:50%;background:var(--bad)}
+.mp-outlet{margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:18px;background:var(--bg)}
+.mp-ohead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.mp-ohead .mp-h{margin:0}
+.mp-sum{display:flex;flex-wrap:wrap;gap:8px}
+.mp-pill{padding:6px 12px;border-radius:12px;background:#fff;border:1px solid var(--line);font-size:14px;font-weight:700}
+.mp-pill b{font-size:16px;margin-right:4px}
+.mp-h{margin:0;font-size:17px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .mp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
 .mp-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px}
 .mp-card.mp-off{background:#FBFAFC}
@@ -44,16 +50,45 @@
       Status dikirim oleh aplikasi booth versi 2026.12.3 atau lebih baru, selama mesin menyala dan terhubung internet.
     </div>
   @else
-    <div class="mp-sum">
-      <span class="mp-pill"><b>{{ $online }}</b>/ {{ count($machines) }} menyala</span>
-      <span class="mp-pill"><b>{{ $busy }}</b>ada customer</span>
-      <span class="mp-pill" @if ($lowPaperCount) style="color:var(--warn)" @endif><b>{{ $lowPaperCount }}</b>kertas menipis (≤{{ $lowPaper }})</span>
-      <span class="mp-pill" @if ($printerBad) style="color:var(--bad)" @endif><b>{{ $printerBad }}</b>printer bermasalah</span>
+    @php
+        $groups = collect($machines)->groupBy(fn ($m) => $m['outlet'] !== '' ? $m['outlet'] : 'Tanpa outlet');
+        $selected = isset($selected) && $groups->has($selected) ? $selected : '';
+        $stats = fn ($list) => [
+            'on' => $list->where('online', true)->count(),
+            'busy' => $list->where('status', 'session')->count(),
+            'low' => $list->where('online', true)->whereIn('paper_level', ['low', 'empty'])->count(),
+            'bad' => $list->where('online', true)->where('printer_ok', false)->count(),
+        ];
+        $pick = "var r=this.closest('.mp'),o=this.dataset.o;window.__mpOutlet=o;"
+            ."r.querySelectorAll('.mp-outlet').forEach(function(x){x.style.display=(o===''||x.dataset.outlet===o)?'':'none'});"
+            ."r.querySelectorAll('.mp-chip').forEach(function(c){c.classList.toggle('on',c.dataset.o===o)});";
+    @endphp
+    <div class="mp-chips" role="group" aria-label="Pilih outlet">
+      <button type="button" class="mp-chip {{ $selected === '' ? 'on' : '' }}" data-o="" onclick="{{ $pick }}">
+        Semua outlet <span>{{ $online }}/{{ count($machines) }}</span>
+      </button>
+      @foreach ($groups as $outlet => $list)
+        @php($st = $stats($list))
+        <button type="button" class="mp-chip {{ $selected === $outlet ? 'on' : '' }}" data-o="{{ $outlet }}" onclick="{{ $pick }}">
+          @if ($st['low'] + $st['bad'] > 0)<i class="mp-dot" title="Ada yang perlu dicek"></i>@endif
+          {{ $outlet }} <span>{{ $st['on'] }}/{{ $list->count() }}</span>
+        </button>
+      @endforeach
     </div>
 
-    @foreach (collect($machines)->groupBy('outlet') as $outlet => $list)
-      <h3 class="mp-h">{{ $outlet !== '' ? $outlet : 'Tanpa outlet' }}</h3>
-      <div class="mp-grid">
+    @foreach ($groups as $outlet => $list)
+      @php($st = $stats($list))
+      <section class="mp-outlet" data-outlet="{{ $outlet }}" @if ($selected !== '' && $selected !== $outlet) style="display:none" @endif>
+        <div class="mp-ohead">
+          <h3 class="mp-h">{{ $outlet }}</h3>
+          <div class="mp-sum">
+            <span class="mp-pill"><b>{{ $st['on'] }}</b>/ {{ $list->count() }} menyala</span>
+            <span class="mp-pill"><b>{{ $st['busy'] }}</b>ada customer</span>
+            <span class="mp-pill" @if ($st['low']) style="color:var(--warn)" @endif><b>{{ $st['low'] }}</b>kertas menipis (≤{{ $lowPaper }})</span>
+            <span class="mp-pill" @if ($st['bad']) style="color:var(--bad)" @endif><b>{{ $st['bad'] }}</b>printer bermasalah</span>
+          </div>
+        </div>
+        <div class="mp-grid">
         @foreach ($list as $m)
           <div class="mp-card {{ $m['online'] ? '' : 'mp-off' }} mp-lv-{{ $m['paper_level'] }}">
             <div class="mp-top">
@@ -88,7 +123,8 @@
             </dl>
           </div>
         @endforeach
-      </div>
+        </div>
+      </section>
     @endforeach
   @endif
 
