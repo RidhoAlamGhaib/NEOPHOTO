@@ -1245,6 +1245,9 @@ public function frame($x): void
             </div>
         </div>
 
+        {{-- Booths: running, paper left (POST /booth/heartbeat) --}}
+        @include('dashboard.partials.machine-status')
+
         {{-- Server Status --}}
         <div class="row">
             <div class="col-12 grid-margin">
