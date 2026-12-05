@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\BoothStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -238,6 +239,38 @@ class BoothController extends Controller
         DB::table('order_items')->where('id', $id)->update($set);
 
         return response()->json(['ok' => true, 'saved' => true, 'item_id' => (int) $id]);
+    }
+
+    /**
+     * Once a minute from each booth: running, what the screen shows, paper left,
+     * printer state (dashboard "Kondisi mesin"). Kept in the cache, no table.
+     */
+    public function heartbeat(Request $r, BoothStatus $status)
+    {
+        if (! $this->authorized($r)) {
+            return response()->json(['error' => 'unauthorized'], 401);
+        }
+        $in = $r->json()->all();
+        $machine = self::str($in, 'machine', 60);
+        if ($machine === '') {
+            return response()->json(['error' => 'machine required'], 422);
+        }
+        $num = fn (string $k): ?int => isset($in[$k]) && is_numeric($in[$k]) ? max(0, min(100000, (int) $in[$k])) : null;
+        $status->record($machine, [
+            'outlet' => self::str($in, 'outlet', 60),
+            'version' => self::str($in, 'version', 20),
+            'state' => self::str($in, 'state', 10),
+            'screen' => self::str($in, 'screen', 80),
+            'paper_left' => $num('paper_left'),
+            'paper_total' => $num('paper_total'),
+            'printer' => self::str($in, 'printer', 120),
+            'printer_ok' => isset($in['printer_ok']) && is_bool($in['printer_ok']) ? $in['printer_ok'] : null,
+            'disk_free_gb' => isset($in['disk_free_gb']) && is_numeric($in['disk_free_gb'])
+                ? round(max(0, (float) $in['disk_free_gb']), 1) : null,
+            'last_session_min' => $num('last_session_min'),
+        ]);
+
+        return response()->json(['ok' => true]);
     }
 
     /**

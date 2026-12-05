@@ -723,6 +723,9 @@ public function frame($x): void
             </nav>
         </div>
 
+        {{-- Booths: running, paper left (POST /booth/heartbeat) --}}
+        @include('dashboard.partials.machine-status')
+
         @include('dashboard.partials.marketing-insights', ['insights' => $marketingInsights])
 
         <h3 class="page-title mb-3">Periodic sales, orders &amp; visitors</h3>

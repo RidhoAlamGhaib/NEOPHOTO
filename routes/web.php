@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerMembershipController;
 use App\Http\Controllers\FrameCatalogController;
+use App\Http\Controllers\MachineStatusController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\ProductController;
 use App\Http\Middleware\EnsureDashboardAccess;
@@ -68,6 +69,12 @@ Route::get('/order/export/{id}', [CustomerController::class, 'exportSingle'])
 Route::get('/dashboard/export-orders', [CustomerController::class, 'export'])
     ->name('orders.export')
     ->middleware(['auth', EnsureDashboardAccess::class]);
+Route::get('/dashboard/machines', [MachineStatusController::class, 'index'])
+    ->name('machines')
+    ->middleware('auth');
+Route::get('/dashboard/machines/panel', [MachineStatusController::class, 'panel'])
+    ->name('machines.panel')
+    ->middleware(['auth', 'throttle:120,1,machines-panel']);
 Route::get('/dashboard/export-code-usage', [BoothUsageController::class, 'export'])
     ->name('booth-usage.export')
     ->middleware(['auth', EnsureDashboardAccess::class]);
@@ -78,6 +85,7 @@ Route::post('/booth/promo', [BoothController::class, 'promo'])->middleware('thro
 Route::post('/booth/coupon', [BoothController::class, 'coupon'])->middleware('throttle:60,1');
 Route::post('/booth/coupon/use', [BoothController::class, 'couponUse'])->middleware('throttle:60,1');
 Route::post('/booth/coupon/done', [BoothController::class, 'couponDone'])->middleware('throttle:60,1,booth-coupon-done');
+Route::post('/booth/heartbeat', [BoothController::class, 'heartbeat'])->middleware('throttle:30,1,booth-heartbeat');
 
 $rk = '[A-Za-z0-9_-]{24,64}';
 Route::post('/booth/remote/open', [BoothRemoteController::class, 'open'])->middleware('throttle:60,1,rm-open');
