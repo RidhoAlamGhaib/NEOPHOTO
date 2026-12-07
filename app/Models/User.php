@@ -53,6 +53,35 @@ class User extends Authenticatable
     /** Peran khusus karyawan yang hanya boleh mengakses halaman absen. */
     public const ROLE_KARYAWAN = 'karyawan';
 
+    /**
+     * Peran HRD, disimpan di kolom outlet seperti peran lainnya. HRD hanya
+     * mengurus absensi: kelola akun karyawan, jam shift, dan pantau kehadiran.
+     * Produk dan penjualan bukan urusannya.
+     */
+    public const OUTLET_HRD = 'hrd';
+
+    /**
+     * Nilai kolom outlet yang sebenarnya peran, bukan lokasi outlet. Dipakai
+     * untuk memisahkan akun kasir dari akun kantor.
+     *
+     * @var list<string>
+     */
+    public const ROLE_OUTLETS = ['admin', 'superadmin', 'marketing', self::OUTLET_HRD];
+
+    /**
+     * Peran yang boleh membuka dashboard penjualan dan laporan toko.
+     *
+     * @var list<string>
+     */
+    public const ADMIN_OUTLETS = ['admin', 'superadmin', 'marketing'];
+
+    /**
+     * Peran yang boleh membuka dashboard absensi: admin dan HRD.
+     *
+     * @var list<string>
+     */
+    public const ABSENSI_OUTLETS = ['admin', 'superadmin', 'marketing', self::OUTLET_HRD];
+
     public function isKaryawan(): bool
     {
         return $this->role === self::ROLE_KARYAWAN;
@@ -60,14 +89,26 @@ class User extends Authenticatable
 
     /**
      * Akun kasir: terikat ke satu outlet dan boleh membuka produk serta
-     * penjualan. Nilai 'admin'/'superadmin'/'marketing' di kolom outlet adalah
-     * peran, bukan outlet, jadi bukan kasir.
+     * penjualan. Nilai di self::ROLE_OUTLETS adalah peran, bukan outlet, jadi
+     * bukan kasir.
      */
     public function isKasir(): bool
     {
         return ! $this->isKaryawan()
-            && ! in_array($this->outlet, ['admin', 'superadmin', 'marketing'], true)
+            && ! in_array($this->outlet, self::ROLE_OUTLETS, true)
             && ! empty($this->outlet);
+    }
+
+    /** Akun HRD: cuma pegang absensi, bukan produk atau penjualan. */
+    public function isHrd(): bool
+    {
+        return ! $this->isKaryawan() && $this->outlet === self::OUTLET_HRD;
+    }
+
+    /** Boleh membuka dashboard absensi: admin, superadmin, marketing, HRD. */
+    public function canManageAbsensi(): bool
+    {
+        return ! $this->isKaryawan() && in_array($this->outlet, self::ABSENSI_OUTLETS, true);
     }
 
     /**

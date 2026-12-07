@@ -7,8 +7,9 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Penjaga halaman kasir: butuh login, dan akun karyawan ditolak karena mereka
- * hanya boleh membuka halaman absen, bukan produk atau penjualan.
+ * Penjaga halaman kasir: butuh login, dan akun karyawan maupun HRD ditolak
+ * karena keduanya tidak pegang produk atau penjualan. Karyawan dilempar ke
+ * halaman absen, HRD ke dashboard absensi.
  */
 class DenyKaryawanAccess
 {
@@ -25,6 +26,10 @@ class DenyKaryawanAccess
 
         if ($user->isKaryawan()) {
             return redirect()->route('absen');
+        }
+
+        if ($user->isHrd()) {
+            return redirect()->route('attendance.dashboard');
         }
 
         return $next($request);

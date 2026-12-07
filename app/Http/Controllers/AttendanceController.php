@@ -17,9 +17,15 @@ class AttendanceController extends Controller
         return view('attendance.dashboard');
     }
 
+    /** Papan pantau kehadiran hari ini, dipakai HRD dan admin. */
+    public function monitor(): View
+    {
+        return view('attendance.pantau');
+    }
+
     /**
      * Tampilkan selfie absen. Foto ada di disk privat, jadi aksesnya dicek di
-     * sini: admin boleh melihat semua, karyawan hanya fotonya sendiri.
+     * sini: admin dan HRD boleh melihat semua, karyawan hanya fotonya sendiri.
      */
     public function photo(
         Request $request,
@@ -28,9 +34,7 @@ class AttendanceController extends Controller
         AttendancePhotoStorage $photos,
     ): Response {
         $user = $request->user();
-        $isAdmin = in_array($user->outlet, ['admin', 'superadmin', 'marketing'], true);
-
-        abort_unless($isAdmin || $attendance->user_id === $user->id, 403);
+        abort_unless($user->canManageAbsensi() || $attendance->user_id === $user->id, 403);
 
         $path = $attendance->photoPath($which);
 

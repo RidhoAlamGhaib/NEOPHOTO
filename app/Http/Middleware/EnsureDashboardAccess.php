@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -27,7 +28,13 @@ class EnsureDashboardAccess
             return redirect()->route('absen');
         }
 
-        if (! in_array($user->outlet, ['admin', 'superadmin', 'marketing'], true)) {
+        // HRD cuma pegang absensi, jadi dilempar ke halaman absensi daripada
+        // dibalikin ke form login padahal akunnya sah.
+        if ($user->isHrd()) {
+            return redirect()->route('attendance.dashboard');
+        }
+
+        if (! in_array($user->outlet, User::ADMIN_OUTLETS, true)) {
             return redirect('/login');
         }
 

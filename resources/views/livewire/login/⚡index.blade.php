@@ -34,7 +34,11 @@ public function authenticate()
  
         if (Auth::attempt($credentials)) {
             session()->regenerate();
-            return $this->redirect(route('store'));
+
+            // HRD tidak pegang kasir, jadi langsung ke dashboard absensi.
+            return $this->redirect(
+                Auth::user()->isHrd() ? route('attendance.dashboard') : route('store')
+            );
         }
  
         return back()->withErrors([
