@@ -60,9 +60,9 @@ Panduan di bawah pakai mailbox Plesk. Bagian DNS berlaku untuk dua-duanya.
      otomatis akan masuk ke sini.
 4. **OK**.
 
-Mailbox-nya dipakai sebagai alamat pengirim. Untuk host SMTP-nya, bagian
-berikutnya memakai `127.0.0.1` — aplikasi dan mail server ada di mesin yang
-sama, jadi tidak perlu bergantung pada DNS.
+Mailbox-nya dipakai sebagai alamat pengirim. Untuk cara mengirimnya, bagian
+berikutnya memakai transport `sendmail` — aplikasi dan mail server ada di mesin
+yang sama, jadi tidak perlu jaringan, TLS, maupun DNS.
 
 ---
 
@@ -72,33 +72,56 @@ Buka `.env` di docroot (`/var/www/vhosts/<domain>/httpdocs/.env`), ganti blok
 `MAIL_` jadi:
 
 ```dotenv
-MAIL_MAILER=smtp
-MAIL_SCHEME=smtp
-MAIL_HOST=127.0.0.1
-MAIL_PORT=25
-MAIL_USERNAME=
-MAIL_PASSWORD=
+MAIL_MAILER=sendmail
 MAIL_FROM_ADDRESS="noreply@neophotoindonesia.my.id"
 MAIL_FROM_NAME="NEO PHOTO"
 ```
 
-**Kenapa `127.0.0.1` dan bukan `mail.<domain>`.** Laravel dan mail server-nya
-ada di mesin yang sama, jadi tidak perlu lewat DNS sama sekali. Postfix
-menerima kiriman dari `127.0.0.1` tanpa login, dan DKIM tetap ditandatangani
-Plesk saat email keluar — jadi tidak ada ruginya untuk deliverability.
+Cuma tiga baris. Baris `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`,
+`MAIL_PASSWORD` dan `MAIL_SCHEME` tidak dipakai transport ini, boleh dibiarkan
+atau dihapus.
 
-Pakai `mail.<domain>` dengan port 587 dan password hanya kalau aplikasinya
-nanti pindah ke mesin lain. Syaratnya A record `mail` harus ada, lihat bagian
-5. Tanpa record itu errornya:
+**Kenapa `sendmail` dan bukan `smtp`.** Laravel dan Postfix ada di mesin yang
+sama, jadi tidak perlu lewat jaringan sama sekali: Laravel menyerahkan
+suratnya langsung ke `/usr/sbin/sendmail` lewat pipe. Tidak ada koneksi TCP,
+tidak ada TLS, tidak ada login, tidak ada DNS — jadi tidak ada satu pun dari
+hal-hal itu yang bisa gagal. DKIM tetap ditandatangani Plesk saat email
+keluar, jadi deliverability-nya sama saja.
+
+Path-nya diambil dari `config/mail.php` (`/usr/sbin/sendmail -bs -i`), dan di
+Plesk binary itu sudah ada sebagai bagian dari Postfix. Kalau perlu diubah,
+lewat `MAIL_SENDMAIL_PATH`.
+
+### Dua error yang muncul kalau memaksa pakai `smtp`
+
+Keduanya sudah ditemui di produksi, dan keduanya hilang dengan `sendmail`.
+
+**`MAIL_HOST=mail.<domain>` tanpa A record `mail`:**
 
 ```
 php_network_getaddresses: getaddrinfo for mail.<domain> failed:
 Name or service not known
 ```
 
-Yang tidak akan jalan: `127.0.0.1` dengan port 587 dan password. Sertifikat
-TLS-nya tidak cocok dengan nama "127.0.0.1", jadi verifikasinya gagal. Kalau
-mau pakai auth, pakai nama host aslinya.
+Namanya tidak ada di DNS, jadi gagal sebelum SMTP-nya dimulai. Lihat bagian 5.
+
+**`MAIL_HOST=127.0.0.1` dengan STARTTLS:**
+
+```
+Unable to connect with STARTTLS: stream_socket_enable_crypto():
+SSL operation failed ... certificate verify failed
+```
+
+Koneksinya berhasil, tapi Postfix menawarkan STARTTLS dan Symfony Mailer
+langsung memverifikasi sertifikatnya. Sertifikat itu diterbitkan untuk nama
+host server, bukan untuk "127.0.0.1", jadi namanya tidak cocok dan
+verifikasinya gagal.
+
+Dan ini **tidak bisa dimatikan lewat config**: `MailManager` di Laravel 12
+hanya meneruskan `source_ip` dan `timeout` ke stream SMTP-nya, tidak ada
+`verify_peer`. Jadi satu-satunya jalan dengan `smtp` adalah memakai nama host
+yang cocok dengan sertifikatnya — yang berarti balik lagi ke urusan DNS.
+Karena itu `sendmail` lebih sederhana untuk pengiriman dari mesin yang sama.
 
 ### Yang gampang bikin salah di sini
 
@@ -341,7 +364,7 @@ email masuk tabel `jobs` dan diam di situ — gejalanya sama persis dengan
 ## Ringkasan checklist
 
 - [ ] Mailbox dibuat di Plesk, password disimpan
-- [ ] `.env`: `MAIL_MAILER=smtp`, pakai `MAIL_SCHEME` (bukan `MAIL_ENCRYPTION`)
+- [ ] `.env`: `MAIL_MAILER=sendmail` (tidak perlu host, port, maupun password)
 - [ ] `artisan config:clear` lalu `config:cache`
 - [ ] Tes `Mail::raw` sampai ada email masuk
 - [ ] Daftar member percobaan, kode 6 digitnya sampai
