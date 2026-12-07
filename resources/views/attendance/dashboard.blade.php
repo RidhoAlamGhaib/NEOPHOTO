@@ -26,6 +26,15 @@
       <p class="sub">Jam masuk, lokasi, dan foto tiap sesi kerja. Karyawan absen sendiri dari HP di halaman /absen.</p>
     </div>
     <div class="acts">
+      <a class="back" href="{{ route('attendance.monitor') }}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+        </svg>
+        Pantau hari ini
+      </a>
+      @unless (auth()->user()?->isHrd())
       <a class="back" href="{{ route('dashboard') }}">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -33,6 +42,7 @@
         </svg>
         Dashboard
       </a>
+      @endunless
     </div>
   </header>
 

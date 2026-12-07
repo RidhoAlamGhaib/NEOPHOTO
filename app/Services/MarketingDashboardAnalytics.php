@@ -25,7 +25,7 @@ class MarketingDashboardAnalytics
             ->pluck('outlet')
             ->reject(fn (string $outlet): bool => in_array(
                 strtolower(trim($outlet)),
-                ['admin', 'superadmin', 'marketing', 'all', 'all outlet'],
+                ['admin', 'superadmin', 'marketing', 'hrd', 'all', 'all outlet'],
                 true,
             ))
             ->values()

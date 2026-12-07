@@ -666,3 +666,304 @@ it('puts the shift in the csv export', function () {
     expect($csv)->toContain('Shift')
         ->toContain('Pagi (09:00)');
 });
+
+// ── Peran HRD ───────────────────────────────────────────────────────────────
+
+/** Akun HRD: peran disimpan di kolom outlet, sama seperti admin dan marketing. */
+function hrd(array $attributes = []): User
+{
+    return User::factory()->create(array_merge([
+        'outlet' => User::OUTLET_HRD,
+        'role' => null,
+    ], $attributes));
+}
+
+it('does not mistake an hrd account for a kasir', function () {
+    expect(hrd()->isKasir())->toBeFalse();
+});
+
+it('marks an hrd account as able to manage absensi', function () {
+    $user = hrd();
+
+    expect($user->isHrd())->toBeTrue()
+        ->and($user->canManageAbsensi())->toBeTrue();
+});
+
+it('does not let a karyawan whose outlet says hrd manage absensi', function () {
+    $user = karyawan(['outlet' => User::OUTLET_HRD]);
+
+    expect($user->isHrd())->toBeFalse()
+        ->and($user->canManageAbsensi())->toBeFalse();
+});
+
+it('lets hrd open the attendance dashboard', function () {
+    $this->actingAs(hrd())
+        ->get('/dashboard/absensi')
+        ->assertOk();
+});
+
+it('lets hrd download the attendance csv', function () {
+    $this->actingAs(hrd())
+        ->get(route('attendance.export'))
+        ->assertOk();
+});
+
+it('keeps hrd out of the kasir and sales pages', function (string $path) {
+    $this->actingAs(hrd())
+        ->get($path)
+        ->assertRedirect(route('attendance.dashboard'));
+})->with([
+    '/store',
+    '/checkout/1',
+    '/dashboard/machines',
+]);
+
+it('sends hrd who opens the sales dashboard back to absensi', function () {
+    $this->actingAs(hrd())
+        ->get('/dashboard')
+        ->assertRedirect(route('attendance.dashboard'));
+});
+
+it('sends hrd straight to absensi after login', function () {
+    $user = hrd(['name' => 'Rina HRD', 'password' => 'rahasia123']);
+
+    Livewire::test('login.⚡index')
+        ->set('name', $user->name)
+        ->set('password', 'rahasia123')
+        ->call('authenticate')
+        ->assertRedirect(route('attendance.dashboard'));
+});
+
+it('shows an hrd photo of any karyawan selfie', function () {
+    $user = karyawan();
+
+    absen($user)->call('setPhoto', selfieDataUrl())->call('submit');
+
+    $attendance = Attendance::where('user_id', $user->id)->sole();
+
+    $this->actingAs(hrd())
+        ->get(route('attendance.photo', [$attendance, 'in']))
+        ->assertOk();
+});
+
+it('leaves hrd out of the outlet list on the marketing dashboard', function () {
+    hrd();
+
+    expect(app(\App\Services\MarketingDashboardAnalytics::class)->outletOptions())
+        ->not->toContain(User::OUTLET_HRD);
+});
+
+it('hides the sales dashboard link from hrd on the absensi page', function () {
+    $this->actingAs(hrd())
+        ->get('/dashboard/absensi')
+        ->assertDontSee('href="'.route('dashboard').'"', false)
+        ->assertSee(route('attendance.monitor'));
+});
+
+// ── Pantau kehadiran ────────────────────────────────────────────────────────
+
+it('keeps outlet staff off the monitor page', function () {
+    $this->actingAs(User::factory()->create(['outlet' => 'Blok-M']))
+        ->get(route('attendance.monitor'))
+        ->assertRedirect('/login');
+});
+
+it('sends a karyawan who opens the monitor page back to absen', function () {
+    $this->actingAs(karyawan())
+        ->get(route('attendance.monitor'))
+        ->assertRedirect(route('absen'));
+});
+
+it('opens the monitor page for hrd and for admin', function (string $outlet) {
+    $this->actingAs(User::factory()->create(['outlet' => $outlet, 'role' => null]))
+        ->get(route('attendance.monitor'))
+        ->assertOk();
+})->with([
+    'hrd' => 'hrd',
+    'admin' => 'admin',
+]);
+
+it('lists a karyawan who has not clocked in today as belum absen', function () {
+    karyawan(['name' => 'Budi']);
+
+    Livewire::actingAs(hrd())
+        ->test('attendance.⚡pantau')
+        ->assertSee('Budi')
+        ->assertSee('Belum absen');
+});
+
+it('shows the clock in time of a karyawan who is still working', function () {
+    $user = karyawan(['name' => 'Budi']);
+
+    Attendance::factory()->create([
+        'user_id' => $user->id,
+        'outlet' => 'Blok-M',
+        'clock_in_at' => now()->setTime(9, 0),
+        'clock_out_at' => null,
+        'late_minutes' => 0,
+    ]);
+
+    Livewire::actingAs(hrd())
+        ->test('attendance.⚡pantau')
+        ->assertSee('Masih kerja')
+        ->assertSee('09:00');
+});
+
+it('marks a karyawan who clocked in late as telat on the monitor page', function () {
+    $user = karyawan(['name' => 'Budi']);
+
+    Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_at' => now()->setTime(9, 20),
+        'clock_out_at' => null,
+        'late_minutes' => 20,
+    ]);
+
+    Livewire::actingAs(hrd())
+        ->test('attendance.⚡pantau')
+        ->assertSee('Telat')
+        ->assertSee('20 mnt');
+});
+
+it('marks a karyawan who already clocked out as sudah pulang', function () {
+    $user = karyawan(['name' => 'Budi']);
+
+    Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_at' => now()->setTime(9, 0),
+        'clock_out_at' => now()->setTime(17, 0),
+        'late_minutes' => 0,
+    ]);
+
+    Livewire::actingAs(hrd())
+        ->test('attendance.⚡pantau')
+        ->assertSee('Sudah pulang')
+        ->assertSee('17:00');
+});
+
+it('counts the statuses for the summary boxes', function () {
+    $hadir = karyawan(['name' => 'Hadir']);
+    $telat = karyawan(['name' => 'Telat']);
+    karyawan(['name' => 'Bolos']);
+
+    Attendance::factory()->create([
+        'user_id' => $hadir->id,
+        'clock_in_at' => now()->setTime(9, 0),
+        'clock_out_at' => now()->setTime(17, 0),
+        'late_minutes' => 0,
+    ]);
+
+    Attendance::factory()->create([
+        'user_id' => $telat->id,
+        'clock_in_at' => now()->setTime(9, 30),
+        'clock_out_at' => null,
+        'late_minutes' => 30,
+    ]);
+
+    $ringkasan = Livewire::actingAs(hrd())
+        ->test('attendance.⚡pantau')
+        ->instance()
+        ->ringkasan();
+
+    expect($ringkasan['total'])->toBe(3)
+        ->and($ringkasan['hadir'])->toBe(2)
+        ->and($ringkasan['belum'])->toBe(1)
+        ->and($ringkasan['telat'])->toBe(1)
+        ->and($ringkasan['kerja'])->toBe(1)
+        ->and($ringkasan['pulang'])->toBe(1);
+});
+
+it('does not count yesterday attendance as present today', function () {
+    $user = karyawan(['name' => 'Budi']);
+
+    Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_at' => now()->subDay()->setTime(9, 0),
+        'clock_out_at' => now()->subDay()->setTime(17, 0),
+    ]);
+
+    Livewire::actingAs(hrd())
+        ->test('attendance.⚡pantau')
+        ->assertSee('Belum absen');
+});
+
+it('reads an earlier day when the date is moved back', function () {
+    $user = karyawan(['name' => 'Budi']);
+
+    Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_at' => now()->subDay()->setTime(9, 0),
+        'clock_out_at' => now()->subDay()->setTime(17, 0),
+    ]);
+
+    Livewire::actingAs(hrd())
+        ->test('attendance.⚡pantau')
+        ->set('tanggal', now()->subDay()->format('Y-m-d'))
+        ->assertSee('Sudah pulang');
+});
+
+it('filters the monitor page by outlet', function () {
+    karyawan(['name' => 'Anak Blok M', 'outlet' => 'Blok-M']);
+    karyawan(['name' => 'Anak Gandaria', 'outlet' => 'Gandaria City']);
+
+    Livewire::actingAs(hrd())
+        ->test('attendance.⚡pantau')
+        ->set('outletFilter', 'Gandaria City')
+        ->assertSee('Anak Gandaria')
+        ->assertDontSee('Anak Blok M');
+});
+
+it('hides deactivated karyawan from the monitor page until asked', function () {
+    karyawan(['name' => 'Mantan Karyawan', 'is_active' => false]);
+
+    Livewire::actingAs(hrd())
+        ->test('attendance.⚡pantau')
+        ->assertDontSee('Mantan Karyawan')
+        ->set('aktifSaja', false)
+        ->assertSee('Mantan Karyawan');
+});
+
+// ── Perintah bikin akun HRD ─────────────────────────────────────────────────
+
+it('creates an hrd account from the console', function () {
+    $this->artisan('akun:hrd', [
+        '--nama' => 'Rina HRD',
+        '--email' => 'rina@neophoto.test',
+        '--password' => 'rahasia123',
+    ])->assertSuccessful();
+
+    $user = User::where('email', 'rina@neophoto.test')->sole();
+
+    expect($user->outlet)->toBe(User::OUTLET_HRD)
+        ->and($user->isHrd())->toBeTrue()
+        ->and($user->is_active)->toBeTrue()
+        ->and(Hash::check('rahasia123', $user->password))->toBeTrue();
+});
+
+it('updates the password instead of making a second account on the same email', function () {
+    $this->artisan('akun:hrd', [
+        '--nama' => 'Rina HRD',
+        '--email' => 'rina@neophoto.test',
+        '--password' => 'rahasia123',
+    ])->assertSuccessful();
+
+    $this->artisan('akun:hrd', [
+        '--nama' => 'Rina HRD',
+        '--email' => 'rina@neophoto.test',
+        '--password' => 'rahasiabaru123',
+    ])->assertSuccessful();
+
+    expect(User::where('email', 'rina@neophoto.test')->count())->toBe(1)
+        ->and(Hash::check('rahasiabaru123', User::where('email', 'rina@neophoto.test')->sole()->password))
+        ->toBeTrue();
+});
+
+it('refuses an hrd password shorter than eight characters', function () {
+    $this->artisan('akun:hrd', [
+        '--nama' => 'Rina HRD',
+        '--email' => 'rina@neophoto.test',
+        '--password' => 'pendek',
+    ])->assertFailed();
+
+    expect(User::where('email', 'rina@neophoto.test')->exists())->toBeFalse();
+});

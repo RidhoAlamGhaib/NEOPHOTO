@@ -13,6 +13,7 @@ use App\Http\Controllers\MemberController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\SoftfileController;
 use App\Http\Middleware\DenyKaryawanAccess;
+use App\Http\Middleware\EnsureAbsensiAccess;
 use App\Http\Middleware\EnsureDashboardAccess;
 use App\Http\Middleware\EnsureKaryawanAccess;
 use Illuminate\Support\Facades\Route;
@@ -33,7 +34,8 @@ use Illuminate\Support\Facades\Route;
 |
 | Siapa boleh masuk mana diatur tiga middleware:
 |   EnsureDashboardAccess  admin, superadmin, marketing
-|   DenyKaryawanAccess     wajib login, akun karyawan dilempar ke /absen
+|   EnsureAbsensiAccess    admin, superadmin, marketing, hrd
+|   DenyKaryawanAccess     wajib login, karyawan ke /absen, hrd ke absensi
 |   EnsureKaryawanAccess   hanya akun karyawan yang masih aktif
 */
 
@@ -131,9 +133,15 @@ Route::middleware(['auth', EnsureDashboardAccess::class])->group(function (): vo
     Route::get('/dashboard/frames-check', [FrameCatalogController::class, 'check'])
         ->middleware('throttle:20,1,frames-check')
         ->name('frames.check');
+});
 
+// Absensi dipegang admin dan HRD, jadi penjaganya sendiri: HRD tidak lolos
+// EnsureDashboardAccess karena dia tidak pegang penjualan.
+Route::middleware(['auth', EnsureAbsensiAccess::class])->group(function (): void {
     Route::get('/dashboard/absensi', [AttendanceController::class, 'index'])
         ->name('attendance.dashboard');
+    Route::get('/dashboard/absensi/pantau', [AttendanceController::class, 'monitor'])
+        ->name('attendance.monitor');
     Route::get('/dashboard/absensi/export', [AttendanceController::class, 'export'])
         ->middleware('throttle:20,1,absen-export')
         ->name('attendance.export');
