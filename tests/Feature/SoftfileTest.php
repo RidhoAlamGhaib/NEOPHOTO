@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
@@ -214,4 +215,42 @@ test('the page tells the customer to look in the spam folder', function () {
     $this->get('/s/Ab3dE5gH')->assertOk()
         ->assertSee('cek folder')
         ->assertSee('Promosi');
+});
+
+test('a guest can register from the soft file page and the session is kept', function () {
+    Notification::fake();
+    fakeDrive();
+    softfileRegister();
+    orderForSession();
+
+    // Form itu harus mengirim semua yang divalidasi, konfirmasi password termasuk.
+    $this->get('/s/Ab3dE5gH')->assertOk()->assertSee('name="password_confirmation"', false);
+
+    $this->post(route('membership.register'), [
+        'name' => 'Budi Santoso',
+        'email' => 'budi@contoh.test',
+        'phone' => '08990001111',
+        'password' => 'rahasia123',
+        'password_confirmation' => 'rahasia123',
+        'return_to' => '/s/Ab3dE5gH',
+    ])->assertRedirect('/s/Ab3dE5gH')->assertSessionHasNoErrors();
+
+    $kode = null;
+    Notification::assertSentOnDemand(
+        App\Notifications\MembershipEmailVerificationCode::class,
+        function ($notification) use (&$kode): bool {
+            $kode = $notification->code;
+
+            return true;
+        }
+    );
+
+    $this->post(route('membership.verify-email'), [
+        'email' => 'budi@contoh.test', 'code' => $kode, 'return_to' => '/s/Ab3dE5gH',
+    ])->assertRedirect('/s/Ab3dE5gH')->assertSessionHasNoErrors();
+
+    expect(CustomerMembership::query()->where('email', 'budi@contoh.test')->exists())->toBeTrue();
+
+    $this->get('/s/Ab3dE5gH')->assertOk();
+    expect(SoftfileSession::firstOrFail()->held_until)->not->toBeNull();
 });
