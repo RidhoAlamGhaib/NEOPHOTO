@@ -911,6 +911,7 @@
               </div>
             </div>
             <button type="submit" class="btn-neo-primary w-100 justify-content-center mt-3">Create membership</button>
+            <p class="small text-muted mt-2 mb-0">Kode 6 digit dikirim ke email. Kalau belum masuk, cek folder <strong>Spam</strong> dan tab <strong>Promosi</strong> di Gmail.</p>
           </form>
           <p class="text-center mt-3 mb-0">
             Sudah menjadi member?
@@ -941,6 +942,7 @@
             <input type="hidden" name="email" value="{{ $membershipVerificationEmail }}">
             <button type="submit" class="btn btn-link p-0">Resend code</button>
           </form>
+          <p class="small text-muted mt-2 mb-0">Belum masuk dalam 1 menit? Cek folder <strong>Spam</strong> dan tab <strong>Promosi</strong> di Gmail.</p>
           <p class="text-center mt-3 mb-0">
             <button type="button" class="btn btn-link p-0 align-baseline" data-membership-mode="register">Back to registration</button>
           </p>
