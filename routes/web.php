@@ -5,7 +5,6 @@ use App\Http\Controllers\BcaQrisController;
 use App\Http\Controllers\BoothController;
 use App\Http\Controllers\BoothRemoteController;
 use App\Http\Controllers\BoothUsageController;
-use App\Http\Controllers\Controller;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerMembershipController;
 use App\Http\Controllers\FrameCatalogController;
@@ -17,11 +16,39 @@ use App\Http\Middleware\EnsureDashboardAccess;
 use App\Http\Middleware\EnsureKaryawanAccess;
 use Illuminate\Support\Facades\Route;
 
-// Route::get('/', [Controller::class, 'index']);
-Route::get('/store', [ProductController::class, 'view'])->name('store')->middleware(DenyKaryawanAccess::class);
-Route::get('/', function () {
-    return view('index');
-})->name('index');
+/*
+|------------------------------------------------------------------------------
+| Daftar isi
+|------------------------------------------------------------------------------
+| 1. Halaman publik        tanpa login
+| 2. Member                guard 'member', buat pelanggan
+| 3. Login kasir dan admin guard 'web'
+| 4. Halaman kasir         butuh login, akun karyawan ditolak
+| 5. Dashboard admin       butuh 'admin', 'superadmin', atau 'marketing'
+| 6. Absensi karyawan      halaman absen dan laporannya
+| 7. Booth                 dipanggil aplikasi booth, bukan browser
+| 8. Remote HP             pelanggan mengendalikan booth dari HP
+| 9. Integrasi BCA         webhook SNAP QRIS
+|
+| Siapa boleh masuk mana diatur tiga middleware:
+|   EnsureDashboardAccess  admin, superadmin, marketing
+|   DenyKaryawanAccess     wajib login, akun karyawan dilempar ke /absen
+|   EnsureKaryawanAccess   hanya akun karyawan yang masih aktif
+*/
+
+// ── 1. Halaman publik ───────────────────────────────────────────────────────
+
+Route::get('/', fn () => view('index'))->name('index');
+Route::view('/about', 'about')->name('about');
+
+Route::get('/frames', [FrameCatalogController::class, 'index'])
+    ->middleware('throttle:60,1,frames')
+    ->name('frames');
+
+// ── 2. Member ───────────────────────────────────────────────────────────────
+
+// Throttle-nya beda-beda: yang mengirim email lebih mahal daripada yang hanya
+// memeriksa kode.
 Route::post('/membership/register', [CustomerMembershipController::class, 'register'])
     ->middleware('throttle:6,1')
     ->name('membership.register');
@@ -34,101 +61,138 @@ Route::post('/membership/resend-verification', [CustomerMembershipController::cl
 Route::post('/membership/login', [CustomerMembershipController::class, 'login'])
     ->middleware('throttle:6,1')
     ->name('membership.login');
-Route::post('/membership/logout', [CustomerMembershipController::class, 'logout'])
-    ->middleware('auth:member')
-    ->name('membership.logout');
-Route::get('/members', [MemberController::class, 'index'])
-    ->middleware('auth:member')
-    ->name('members.index');
-Route::get('/members/profile/edit', [MemberController::class, 'editProfile'])
-    ->middleware('auth:member')
-    ->name('members.profile.edit');
-Route::patch('/members/profile/edit', [MemberController::class, 'updateProfile'])
-    ->middleware('auth:member')
-    ->name('members.profile.details.update');
-Route::post('/members/profile/edit', [MemberController::class, 'updateProfilePicture'])
-    ->middleware(['auth:member', 'throttle:6,1'])
-    ->name('members.profile.update');
-Route::view('/about', 'about')->name('about');
-Route::get('/frames', [FrameCatalogController::class, 'index'])->name('frames')->middleware('throttle:60,1,frames');
-Route::get('/dashboard/frames-check', [FrameCatalogController::class, 'check'])->name('frames.check')
-    ->middleware(['auth', EnsureDashboardAccess::class, 'throttle:20,1,frames-check']);
-Route::get('/db', function () {
-    return redirect('https://docs.google.com/spreadsheets/d/1q6eQ7FPGr89_bXqp8Kf_ra1E_1omKGfd/edit?gid=512633841#gid=512633841');
-})->middleware(DenyKaryawanAccess::class);
-Route::get('/appr', [ProductController::class, 'updateappr'])->middleware(DenyKaryawanAccess::class);
-Route::get('/run', [ProductController::class, 'runcommand'])->middleware(DenyKaryawanAccess::class);
+
+Route::middleware('auth:member')->group(function (): void {
+    Route::post('/membership/logout', [CustomerMembershipController::class, 'logout'])
+        ->name('membership.logout');
+
+    Route::get('/members', [MemberController::class, 'index'])->name('members.index');
+    Route::get('/members/profile/edit', [MemberController::class, 'editProfile'])
+        ->name('members.profile.edit');
+    Route::patch('/members/profile/edit', [MemberController::class, 'updateProfile'])
+        ->name('members.profile.details.update');
+    Route::post('/members/profile/edit', [MemberController::class, 'updateProfilePicture'])
+        ->middleware('throttle:6,1')
+        ->name('members.profile.update');
+});
+
+// ── 3. Login kasir dan admin ────────────────────────────────────────────────
+
 Route::get('/login', [CustomerController::class, 'index'])->name('login');
+Route::get('/customer', [CustomerController::class, 'index'])->name('customer');
 Route::get('/logout', [CustomerController::class, 'logout'])->name('customer.logout');
+
+// ── 4. Halaman kasir ────────────────────────────────────────────────────────
+
+// Wajib login, dan akun karyawan ditolak: mereka hanya boleh membuka /absen.
+Route::middleware(DenyKaryawanAccess::class)->group(function (): void {
+    Route::get('/store', [ProductController::class, 'view'])->name('store');
+    Route::get('/checkout/{id}', [ProductController::class, 'index'])->name('checkout');
+    Route::get('/test/{id}', [ProductController::class, 'test'])->name('test');
+
+    Route::get('/order/export/{id}', [CustomerController::class, 'exportSingle'])
+        ->name('orders.export.single');
+
+    Route::get('/dashboard/machines', [MachineStatusController::class, 'index'])
+        ->name('machines');
+    Route::get('/dashboard/machines/panel', [MachineStatusController::class, 'panel'])
+        ->middleware('throttle:120,1,machines-panel')
+        ->name('machines.panel');
+
+    // Jalan pintas operasional yang sudah dipakai sejak lama.
+    Route::get('/db', fn () => redirect('https://docs.google.com/spreadsheets/d/1q6eQ7FPGr89_bXqp8Kf_ra1E_1omKGfd/edit?gid=512633841#gid=512633841'));
+    Route::get('/appr', [ProductController::class, 'updateappr']);
+    Route::get('/run', [ProductController::class, 'runcommand']);
+});
+
+// ── 5. Dashboard admin ──────────────────────────────────────────────────────
+
 Route::get('/dashboard', [CustomerController::class, 'dashboard'])
     ->middleware(EnsureDashboardAccess::class)
     ->name('dashboard');
-Route::get('/checkout/{id}', [ProductController::class, 'index'])->name('checkout')->middleware(DenyKaryawanAccess::class);
-Route::get('/test/{id}', [ProductController::class, 'test'])->name('test')->middleware(DenyKaryawanAccess::class);
-Route::get('/customer', [CustomerController::class, 'index'])->name('customer');
-Route::get('/order/export/{id}', [CustomerController::class, 'exportSingle'])
-    ->name('orders.export.single')
-    ->middleware(DenyKaryawanAccess::class);
-Route::get('/dashboard/export-orders', [CustomerController::class, 'export'])
-    ->name('orders.export')
-    ->middleware(['auth', EnsureDashboardAccess::class]);
-Route::get('/dashboard/machines', [MachineStatusController::class, 'index'])
-    ->name('machines')
-    ->middleware(DenyKaryawanAccess::class);
-Route::get('/dashboard/machines/panel', [MachineStatusController::class, 'panel'])
-    ->name('machines.panel')
-    ->middleware([DenyKaryawanAccess::class, 'throttle:120,1,machines-panel']);
-Route::get('/dashboard/export-code-usage', [BoothUsageController::class, 'export'])
-    ->name('booth-usage.export')
-    ->middleware(['auth', EnsureDashboardAccess::class]);
 
+Route::middleware(['auth', EnsureDashboardAccess::class])->group(function (): void {
+    Route::get('/dashboard/export-orders', [CustomerController::class, 'export'])
+        ->name('orders.export');
+    Route::get('/dashboard/export-code-usage', [BoothUsageController::class, 'export'])
+        ->name('booth-usage.export');
+    Route::get('/dashboard/frames-check', [FrameCatalogController::class, 'check'])
+        ->middleware('throttle:20,1,frames-check')
+        ->name('frames.check');
+
+    Route::get('/dashboard/absensi', [AttendanceController::class, 'index'])
+        ->name('attendance.dashboard');
+    Route::get('/dashboard/absensi/export', [AttendanceController::class, 'export'])
+        ->middleware('throttle:20,1,absen-export')
+        ->name('attendance.export');
+});
+
+// ── 6. Absensi karyawan ─────────────────────────────────────────────────────
+
+// Karyawan login dengan akunnya sendiri; outlet dan shift diambil dari akun
+// itu, jadi tidak ada pilihan yang bisa salah pilih.
+Route::get('/absen', fn () => view('attendance.absen'))
+    ->middleware([EnsureKaryawanAccess::class, 'throttle:60,1,absen'])
+    ->name('absen');
+
+// Foto absen tidak disimpan di docroot. Admin boleh melihat semuanya, karyawan
+// hanya fotonya sendiri; pengecekannya di controller.
+Route::get('/absen/foto/{attendance}/{which}', [AttendanceController::class, 'photo'])
+    ->whereIn('which', ['in', 'out'])
+    ->middleware(['auth', 'throttle:120,1,absen-foto'])
+    ->name('attendance.photo');
+
+// ── 7. Booth ────────────────────────────────────────────────────────────────
+
+// Dipanggil aplikasi booth, bukan browser. Jangan ubah path-nya: mesin di
+// outlet memanggil alamat ini apa adanya.
 Route::get('/booth/bridge', [BoothController::class, 'bridge']);
-Route::post('/booth/session', [BoothController::class, 'session'])->middleware('throttle:120,1');
-Route::post('/booth/promo', [BoothController::class, 'promo'])->middleware('throttle:60,1');
-Route::post('/booth/coupon', [BoothController::class, 'coupon'])->middleware('throttle:60,1');
-Route::post('/booth/coupon/use', [BoothController::class, 'couponUse'])->middleware('throttle:60,1');
-Route::post('/booth/coupon/done', [BoothController::class, 'couponDone'])->middleware('throttle:60,1,booth-coupon-done');
-Route::post('/booth/heartbeat', [BoothController::class, 'heartbeat'])->middleware('throttle:30,1,booth-heartbeat');
+Route::post('/booth/session', [BoothController::class, 'session'])
+    ->middleware('throttle:120,1');
+Route::post('/booth/promo', [BoothController::class, 'promo'])
+    ->middleware('throttle:60,1');
+Route::post('/booth/coupon', [BoothController::class, 'coupon'])
+    ->middleware('throttle:60,1');
+Route::post('/booth/coupon/use', [BoothController::class, 'couponUse'])
+    ->middleware('throttle:60,1');
+Route::post('/booth/coupon/done', [BoothController::class, 'couponDone'])
+    ->middleware('throttle:60,1,booth-coupon-done');
+Route::post('/booth/heartbeat', [BoothController::class, 'heartbeat'])
+    ->middleware('throttle:30,1,booth-heartbeat');
 
-$rk = '[A-Za-z0-9_-]{24,64}';
-Route::post('/booth/remote/open', [BoothRemoteController::class, 'open'])->middleware('throttle:60,1,rm-open');
-Route::post('/booth/remote/sync', [BoothRemoteController::class, 'sync'])->middleware('throttle:900,1,rm-sync');
-Route::post('/booth/remote/close', [BoothRemoteController::class, 'close'])->middleware('throttle:60,1,rm-close');
-Route::get('/r/{key}', [BoothRemoteController::class, 'page'])->where('key', $rk)
-    ->middleware('throttle:120,1,rm-page');
-Route::get('/r/{key}/state', [BoothRemoteController::class, 'state'])->where('key', $rk)
-    ->middleware('throttle:900,1,rm-state');
-Route::post('/r/{key}/cmd', [BoothRemoteController::class, 'cmd'])->where('key', $rk)
-    ->middleware('throttle:180,1,rm-cmd');
-Route::get('/r/{key}/photo/{n}', [BoothRemoteController::class, 'photo'])->where('key', $rk)
-    ->whereNumber('n')->middleware('throttle:900,1,rm-photo');
+// ── 8. Remote HP ────────────────────────────────────────────────────────────
 
-require __DIR__.'/settings.php';
+Route::post('/booth/remote/open', [BoothRemoteController::class, 'open'])
+    ->middleware('throttle:60,1,rm-open');
+Route::post('/booth/remote/sync', [BoothRemoteController::class, 'sync'])
+    ->middleware('throttle:900,1,rm-sync');
+Route::post('/booth/remote/close', [BoothRemoteController::class, 'close'])
+    ->middleware('throttle:60,1,rm-close');
 
-// BCA SNAP QRIS: BCA asks for a token, then reports each QRIS payment (CSRF skipped in bootstrap/app.php).
+// Halaman yang dibuka pelanggan di HP-nya. Kuncinya dibuat server saat sesi
+// dibuka: 24-64 karakter aman-URL. state dan photo di-poll terus selama sesi
+// foto, jadi throttle-nya longgar.
+Route::prefix('r/{key}')->where(['key' => '[A-Za-z0-9_-]{24,64}'])->group(function (): void {
+    Route::get('/', [BoothRemoteController::class, 'page'])
+        ->middleware('throttle:120,1,rm-page');
+    Route::get('/state', [BoothRemoteController::class, 'state'])
+        ->middleware('throttle:900,1,rm-state');
+    Route::post('/cmd', [BoothRemoteController::class, 'cmd'])
+        ->middleware('throttle:180,1,rm-cmd');
+    Route::get('/photo/{n}', [BoothRemoteController::class, 'photo'])
+        ->whereNumber('n')
+        ->middleware('throttle:900,1,rm-photo');
+});
+
+// ── 9. Integrasi BCA ────────────────────────────────────────────────────────
+
+// BCA minta token dulu, lalu melaporkan tiap pembayaran QRIS.
+// CSRF-nya dilewati di bootstrap/app.php.
 Route::post('/openapi/v1.0/access-token/b2b', [BcaQrisController::class, 'token'])
     ->middleware('throttle:60,1,bca-token');
 Route::post('/openapi/v1.0/qr/qr-mpm-notify', [BcaQrisController::class, 'notify'])
     ->middleware('throttle:300,1,bca-notify');
 
-// ── Absensi karyawan ───────────────────────────────────────────────────────
-// Karyawan login dengan akunnya sendiri; outlet diambil dari akun itu, jadi
-// tidak ada pilihan outlet yang bisa salah pilih.
-Route::get('/absen', fn () => view('attendance.absen'))
-    ->name('absen')
-    ->middleware([EnsureKaryawanAccess::class, 'throttle:60,1,absen']);
+// ── Pengaturan akun: profil, password, 2FA ──────────────────────────────────
 
-Route::get('/dashboard/absensi', [AttendanceController::class, 'index'])
-    ->name('attendance.dashboard')
-    ->middleware(['auth', EnsureDashboardAccess::class]);
-
-Route::get('/dashboard/absensi/export', [AttendanceController::class, 'export'])
-    ->name('attendance.export')
-    ->middleware(['auth', EnsureDashboardAccess::class, 'throttle:20,1,absen-export']);
-
-// Foto absen tidak disimpan di docroot. Admin boleh melihat semuanya,
-// karyawan hanya fotonya sendiri; pengecekannya di controller.
-Route::get('/absen/foto/{attendance}/{which}', [AttendanceController::class, 'photo'])
-    ->whereIn('which', ['in', 'out'])
-    ->name('attendance.photo')
-    ->middleware(['auth', 'throttle:120,1,absen-foto']);
+require __DIR__.'/settings.php';

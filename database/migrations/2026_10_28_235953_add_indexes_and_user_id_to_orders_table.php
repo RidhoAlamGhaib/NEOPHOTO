@@ -12,6 +12,12 @@ use Illuminate\Support\Facades\Schema;
  * cashier could open/pay any order id). It is nullable so existing rows are
  * untouched; the application must set it at order creation and check it on
  * access. No foreign key is added to avoid breaking historical null rows.
+ *
+ * The `outlet` index is guarded: production has orders.outlet, but no
+ * migration creates it, so on a fresh database indexing it left a dangling
+ * index with no column behind it. SQLite then refused every later
+ * `ALTER TABLE ... DROP COLUMN` on any table, because it integrity-checks the
+ * whole schema.
  */
 return new class extends Migration
 {
@@ -24,7 +30,10 @@ return new class extends Migration
             }
 
             $table->index('status');
-            $table->index('outlet');
+
+            if (Schema::hasColumn('orders', 'outlet')) {
+                $table->index('outlet');
+            }
         });
     }
 
@@ -32,7 +41,10 @@ return new class extends Migration
     {
         Schema::table('orders', function (Blueprint $table): void {
             $table->dropIndex(['status']);
-            $table->dropIndex(['outlet']);
+
+            if (Schema::hasColumn('orders', 'outlet')) {
+                $table->dropIndex(['outlet']);
+            }
 
             if (Schema::hasColumn('orders', 'user_id')) {
                 $table->dropIndex(['user_id']);

@@ -85,7 +85,7 @@ new class extends Component
 
         return [
             'hari' => $rows->count(),
-            'jam' => round($menit / 60, 1),
+            'menit' => $menit,
             'telat' => (int) $rows->sum(fn (Attendance $row): int => (int) $row->late_minutes),
         ];
     }
@@ -166,52 +166,72 @@ new class extends Component
 
 <div class="absen-wrap">
     <style>
-        .absen-wrap{min-height:100vh;padding:24px 16px 48px;display:flex;flex-direction:column;align-items:center;
-            background:linear-gradient(160deg,#fff4f9 0%,#eef2ff 100%);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
-        .absen-card{width:100%;max-width:440px;background:#fff;border-radius:18px;padding:26px 22px;
-            box-shadow:0 12px 40px rgba(76,29,94,.12)}
-        .absen-card + .absen-card{margin-top:16px}
-        .absen-title{margin:0 0 4px;font-size:22px;font-weight:700;color:#2b1b3d}
-        .absen-sub{margin:0 0 18px;font-size:14px;color:#6b6480}
-        .absen-who{padding:14px;border-radius:12px;background:#f7f4ff;margin-bottom:18px}
-        .absen-name{font-size:18px;font-weight:700;color:#2b1b3d;margin:0}
-        .absen-outlet{font-size:13px;color:#6b6480;margin:2px 0 0}
-        .absen-btn{width:100%;padding:16px;border:0;border-radius:12px;color:#fff;
-            font-size:17px;font-weight:600;cursor:pointer}
-        .btn-in{background:#7c3aed}.btn-out{background:#db2777}
-        .absen-btn:disabled{background:#c4b5e8;cursor:not-allowed}
-        .absen-note{margin:14px 0 0;font-size:12px;text-align:center;color:#8a81a0}
-        .absen-alert{padding:12px 14px;border-radius:10px;font-size:14px;margin-bottom:18px;line-height:1.45}
-        .absen-ok{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}
-        .absen-bad{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}
-        .absen-geo{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:18px;color:#6b6480}
-        .absen-dot{width:8px;height:8px;border-radius:50%;flex:none}
-        .dot-wait{background:#f59e0b}.dot-ok{background:#10b981}.dot-off{background:#ef4444}
-        .absen-h2{margin:0 0 14px;font-size:16px;font-weight:700;color:#2b1b3d}
-        .absen-stats{display:flex;gap:10px;margin-bottom:16px}
-        .absen-stat{flex:1;padding:12px 10px;border-radius:12px;background:#f7f4ff;text-align:center}
-        .absen-stat b{display:block;font-size:19px;color:#2b1b3d}
-        .absen-stat span{font-size:11px;color:#6b6480}
-        .absen-table{width:100%;border-collapse:collapse;font-size:13px}
-        .absen-table th{text-align:left;padding:8px 6px;border-bottom:1px solid #ece8f5;
-            font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#8a81a0;font-weight:600}
-        .absen-table td{padding:9px 6px;border-bottom:1px solid #f4f1fa;color:#3b3050}
-        .absen-late{color:#b91c1c;font-weight:600}
-        .absen-empty{padding:18px 0;text-align:center;font-size:13px;color:#8a81a0}
-        .absen-logout{display:block;margin:18px auto 0;max-width:440px;width:100%;text-align:center;
-            font-size:13px;color:#7c3aed;text-decoration:none}
-        .absen-cam{margin-bottom:18px}
-        .absen-shot{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:14px;
-            border:2px dashed #cfc4ea;border-radius:12px;background:#faf8ff;color:#6d3ec4;
-            font-size:15px;font-weight:600;cursor:pointer}
+        /* Padding dan border ikut lebar, supaya kotak 100% tidak jebol keluar kartu. */
+        .absen-wrap, .absen-wrap *, .absen-wrap *::before, .absen-wrap *::after{box-sizing:border-box}
+        .absen-wrap{--ink:#2D1B3D;--muted:#7A608C;--line:#F2DCEB;--pink:#E8458A;
+            --ok:#1E8E5A;--ok-bg:#E3F7EF;--bad:#B3203F;--bad-bg:#FDE7EC;--warn:#B76200;
+            min-height:100vh;padding:24px 16px 40px;display:flex;flex-direction:column;align-items:center;
+            background:#FFF6FA;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--ink)}
+        .absen-card{width:100%;max-width:440px;background:#fff;border:1px solid var(--line);
+            border-radius:16px;padding:20px}
+        .absen-card + .absen-card{margin-top:14px}
+        .absen-title{margin:0;font-size:24px;font-weight:800}
+        .absen-sub{margin:4px 0 18px;font-size:14px;color:var(--muted)}
+        .absen-who{padding:14px;border-radius:12px;background:#FFFCFD;border:1px solid var(--line);margin-bottom:16px}
+        .absen-name{margin:0;font-size:18px;font-weight:800}
+        .absen-outlet{margin:3px 0 0;font-size:13px;color:var(--muted)}
+        .absen-shift{display:inline-block;margin-top:7px;padding:3px 10px;border-radius:99px;
+            background:#F4EEFB;color:#5B3FD1;font-size:11px;font-weight:700}
+        .absen-btn{width:100%;padding:16px;border:0;border-radius:12px;background:var(--pink);color:#fff;
+            font-size:17px;font-weight:700;font-family:inherit;cursor:pointer}
+        .absen-btn.out{background:#5B3FD1}
+        .absen-btn:disabled{background:#EBD9E4;color:#9C8AA6;cursor:not-allowed}
+        .absen-note{margin:12px 0 0;font-size:12px;text-align:center;color:var(--muted);line-height:1.5}
+        .absen-alert{padding:12px 14px;border-radius:10px;font-size:14px;margin-bottom:16px;line-height:1.5}
+        .absen-ok{background:var(--ok-bg);color:var(--ok);border:1px solid #A7E8CC}
+        .absen-bad{background:var(--bad-bg);color:var(--bad);border:1px solid #F7C2CF}
+        .absen-geo{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:16px;color:var(--muted)}
+        .absen-cam{margin-bottom:16px}
+        .absen-shot{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:16px;
+            border:2px dashed var(--line);border-radius:12px;background:#FFFCFD;color:var(--pink);
+            font-size:15px;font-weight:700;cursor:pointer}
         .absen-shot input{display:none}
-        .absen-preview{position:relative;border-radius:12px;overflow:hidden;background:#000}
+        .absen-preview{position:relative;border-radius:12px;overflow:hidden;background:#2D1B3D}
         .absen-preview img{display:block;width:100%;max-height:340px;object-fit:contain}
-        .absen-retake{position:absolute;right:10px;bottom:10px;padding:8px 14px;border:0;border-radius:8px;
-            background:rgba(0,0,0,.65);color:#fff;font-size:13px;font-weight:600;cursor:pointer}
-        .absen-camnote{margin:8px 0 0;font-size:11px;color:#8a81a0;text-align:center}
-        .absen-busy{text-align:center;font-size:13px;color:#6b6480;padding:12px}
+        .absen-retake{position:absolute;right:10px;bottom:10px;padding:8px 15px;border:0;border-radius:99px;
+            background:rgba(45,27,61,.8);color:#fff;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer}
+        .absen-camnote{margin:8px 0 0;font-size:11px;color:var(--muted);text-align:center}
+        .absen-nowrap{white-space:nowrap}
+        .absen-busy{text-align:center;font-size:13px;color:var(--muted);padding:14px}
+        .absen-stats{display:flex;gap:9px;margin-bottom:18px}
+        .absen-stat{flex:1;padding:12px 8px;border-radius:12px;background:#FFFCFD;
+            border:1px solid var(--line);text-align:center}
+        .absen-stat b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+        .absen-stat span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-weight:700}
+        .absen-table{width:100%;border-collapse:collapse;font-size:13px}
+        .absen-table th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);
+            font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700}
+        .absen-table td{padding:10px 6px;border-bottom:1px solid #FBF4F8;font-variant-numeric:tabular-nums}
+        .absen-table tr:last-child td{border-bottom:0}
+        .absen-table a{color:var(--pink);font-weight:600}
+        .absen-late{color:var(--bad);font-weight:700}
+        .absen-dim{color:var(--muted)}
+        .absen-empty{padding:18px 0;text-align:center;font-size:13px;color:var(--muted)}
+        .absen-logout{display:inline-flex;align-items:center;gap:6px;margin:16px auto 0;
+            font-size:13px;color:var(--muted);text-decoration:none}
+        .absen-logout:hover{color:var(--ink)}
+        .ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;
+            stroke-linecap:round;stroke-linejoin:round}
+        .ic-sm{width:15px;height:15px}
+        .ic-lg{width:22px;height:22px}
+        .absen-h2{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:15px;font-weight:800}
+        .absen-h2 .ic{color:var(--pink)}
+        .absen-geo .ic{color:inherit}
+        .absen-alert{display:flex;align-items:flex-start;gap:9px}
+        .absen-photolink{display:inline-flex;align-items:center;gap:4px;text-decoration:none}
     </style>
+
+    @include('attendance.partials.icons')
 
     @php($open = $this->openSession())
     @php($ringkasan = $this->ringkasan())
@@ -222,22 +242,25 @@ new class extends Component
 
         <div class="absen-who">
             <p class="absen-name">{{ auth()->user()->name }}</p>
-            <p class="absen-outlet">
-                {{ auth()->user()->outlet ?: 'Outlet belum diatur' }}
-                @if (auth()->user()->shift_start)
-                    &middot; masuk {{ \Illuminate\Support\Str::substr(auth()->user()->shift_start, 0, 5) }}
-                @endif
-            </p>
+            <p class="absen-outlet">{{ auth()->user()->outlet ?: 'Outlet belum diatur' }}</p>
+            @if (auth()->user()->shift)
+                <span class="absen-shift">Shift {{ auth()->user()->shift->label() }}</span>
+            @endif
         </div>
 
         @if ($resultMessage)
             <div class="absen-alert {{ $resultKind === 'success' ? 'absen-ok' : 'absen-bad' }}">
-                {{ $resultMessage }}
+                <svg class="ic" style="margin-top:1px">
+                    <use href="#{{ $resultKind === 'success' ? 'ic-cek' : 'ic-peringatan' }}"/>
+                </svg>
+                <span>{{ $resultMessage }}</span>
             </div>
         @endif
 
         <div class="absen-geo">
-            <span class="absen-dot {{ $geoStatus === 'ready' ? 'dot-ok' : ($geoStatus === 'denied' ? 'dot-off' : 'dot-wait') }}"></span>
+            <svg class="ic ic-sm" style="color:{{ $geoStatus === 'ready' ? 'var(--ok)' : ($geoStatus === 'denied' ? 'var(--bad)' : 'var(--warn)') }}">
+                <use href="#{{ $geoStatus === 'denied' ? 'ic-peringatan' : 'ic-lokasi' }}"/>
+            </svg>
             @if ($geoStatus === 'ready')
                 <span>Lokasi terdeteksi{{ $accuracy ? " (akurasi ±{$accuracy} m)" : '' }}</span>
             @elseif ($geoStatus === 'denied')
@@ -254,7 +277,7 @@ new class extends Component
         <div class="absen-cam" id="absen-cam">
             @if ($photo === '')
                 <label class="absen-shot" id="absen-shot-label">
-                    <span>&#128247;</span>
+                    <svg class="ic ic-lg"><use href="#ic-kamera"/></svg>
                     <span>Ambil Foto Selfie</span>
                     <input type="file" accept="image/*" capture="user" id="absen-file">
                 </label>
@@ -263,18 +286,24 @@ new class extends Component
             @else
                 <div class="absen-preview">
                     <img src="{{ $photo }}" alt="Foto absen">
-                    <button type="button" class="absen-retake" wire:click="clearPhoto">Ulangi</button>
+                    <button type="button" class="absen-retake" wire:click="clearPhoto">
+                        <svg class="ic ic-sm" style="vertical-align:-2px"><use href="#ic-ulangi"/></svg>
+                        Ulangi
+                    </button>
                 </div>
             @endif
         </div>
 
-        <button class="absen-btn {{ $open ? 'btn-out' : 'btn-in' }}"
+        <button class="absen-btn {{ $open ? 'out' : '' }}"
                 wire:click="submit" wire:loading.attr="disabled"
                 @disabled($photo === '')>
-            <span wire:loading.remove wire:target="submit">
+            <span wire:loading.remove wire:target="submit"
+                  style="display:inline-flex;align-items:center;justify-content:center;gap:8px">
                 @if ($photo === '')
+                    <svg class="ic"><use href="#ic-kamera"/></svg>
                     Ambil foto dulu
                 @else
+                    <svg class="ic"><use href="#{{ $open ? 'ic-pulang' : 'ic-masuk' }}"/></svg>
                     {{ $open ? 'Absen Pulang' : 'Absen Masuk' }}
                 @endif
             </span>
@@ -285,15 +314,18 @@ new class extends Component
     </div>
 
     <div class="absen-card">
-        <h2 class="absen-h2">Absen saya bulan ini</h2>
+        <h2 class="absen-h2"><svg class="ic"><use href="#ic-jam"/></svg> Absen saya bulan ini</h2>
 
         <div class="absen-stats">
             <div class="absen-stat"><b>{{ $ringkasan['hari'] }}</b><span>HARI</span></div>
-            <div class="absen-stat"><b>{{ $ringkasan['jam'] }}</b><span>JAM KERJA</span></div>
+            <div class="absen-stat">
+                <b>{{ intdiv($ringkasan['menit'], 60) }}j {{ $ringkasan['menit'] % 60 }}m</b>
+                <span>JAM KERJA</span>
+            </div>
             <div class="absen-stat"><b>{{ $ringkasan['telat'] }}</b><span>MENIT TELAT</span></div>
         </div>
 
-        <h2 class="absen-h2">Riwayat 30 hari terakhir</h2>
+        <h2 class="absen-h2"><svg class="ic"><use href="#ic-daftar"/></svg> Riwayat 30 hari terakhir</h2>
 
         @php($riwayat = $this->riwayat())
 
@@ -322,17 +354,22 @@ new class extends Component
                                 @endif
                             </td>
                             <td>{{ $row->clock_out_at?->format('H:i') ?? '—' }}</td>
-                            <td>{{ $menit === null ? '—' : intdiv($menit, 60).'j '.($menit % 60).'m' }}</td>
+                            <td class="absen-nowrap">{{ $menit === null ? '—' : intdiv($menit, 60).'j '.($menit % 60).'m' }}</td>
                             <td>
                                 @if ($row->hasPhoto('in'))
-                                    <a href="{{ route('attendance.photo', [$row, 'in']) }}" target="_blank" rel="noopener">masuk</a>
+                                    <a class="absen-photolink" target="_blank" rel="noopener"
+                                       href="{{ route('attendance.photo', [$row, 'in']) }}">
+                                        <svg class="ic ic-sm"><use href="#ic-foto"/></svg> masuk
+                                    </a>
                                 @endif
                                 @if ($row->hasPhoto('out'))
-                                    &middot;
-                                    <a href="{{ route('attendance.photo', [$row, 'out']) }}" target="_blank" rel="noopener">pulang</a>
+                                    <a class="absen-photolink" target="_blank" rel="noopener"
+                                       href="{{ route('attendance.photo', [$row, 'out']) }}">
+                                        <svg class="ic ic-sm"><use href="#ic-foto"/></svg> pulang
+                                    </a>
                                 @endif
                                 @if (! $row->hasPhoto('in') && ! $row->hasPhoto('out'))
-                                    <span style="color:#8a81a0">—</span>
+                                    <span class="absen-dim">&mdash;</span>
                                 @endif
                             </td>
                         </tr>
@@ -342,7 +379,9 @@ new class extends Component
         @endif
     </div>
 
-    <a href="{{ route('customer.logout') }}" class="absen-logout">Keluar dari akun</a>
+    <a href="{{ route('customer.logout') }}" class="absen-logout">
+        <svg class="ic ic-sm"><use href="#ic-keluar"/></svg> Keluar dari akun
+    </a>
 
     <script>
         // Sisi panjang foto setelah diperkecil. 1280px bikin muka masih jelas

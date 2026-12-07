@@ -2,6 +2,7 @@
 
 use App\Models\Attendance;
 use App\Models\Outlet;
+use App\Models\Shift;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -35,6 +36,12 @@ function karyawan(array $attributes = []): User
         'outlet' => 'Blok-M',
         'is_active' => true,
     ], $attributes));
+}
+
+/** Shift bawaan dari migration, dicari lewat namanya. */
+function shift(string $nama): Shift
+{
+    return Shift::where('nama', $nama)->sole();
 }
 
 // ── Halaman absen ───────────────────────────────────────────────────────────
@@ -116,7 +123,9 @@ it('still records attendance when the browser refuses location', function () {
 });
 
 it('counts late minutes against the shift start plus tolerance', function () {
-    $user = karyawan(['shift_start' => '09:00', 'late_tolerance_minutes' => 10]);
+    $pagi = shift('Pagi');
+    $pagi->update(['jam_masuk' => '09:00', 'toleransi_menit' => 10]);
+    $user = karyawan(['shift_id' => $pagi->id]);
 
     $this->travelTo(now()->setTime(9, 25));
 
@@ -126,7 +135,9 @@ it('counts late minutes against the shift start plus tolerance', function () {
 });
 
 it('records no lateness while still inside the tolerance', function () {
-    $user = karyawan(['shift_start' => '09:00', 'late_tolerance_minutes' => 15]);
+    $pagi = shift('Pagi');
+    $pagi->update(['jam_masuk' => '09:00', 'toleransi_menit' => 15]);
+    $user = karyawan(['shift_id' => $pagi->id]);
 
     $this->travelTo(now()->setTime(9, 10));
 
@@ -135,8 +146,8 @@ it('records no lateness while still inside the tolerance', function () {
     expect(Attendance::sole()->late_minutes)->toBe(0);
 });
 
-it('leaves lateness empty when no shift start is configured', function () {
-    Livewire::actingAs(karyawan(['shift_start' => null]))
+it('leaves lateness empty when no shift is assigned', function () {
+    Livewire::actingAs(karyawan(['shift_id' => null]))
         ->test('attendance.⚡absen')
         ->call('setPhoto', selfieDataUrl())->call('submit');
 
@@ -203,8 +214,7 @@ it('creates a karyawan account from the dashboard', function () {
         ->set('email', 'budi@neophoto.test')
         ->set('password', 'rahasia123')
         ->set('outlet', 'Gandaria City')
-        ->set('shiftStart', '09:00')
-        ->set('tolerance', 10)
+        ->set('shiftId', shift('Siang')->id)
         ->call('save')
         ->assertHasNoErrors();
 
@@ -212,7 +222,7 @@ it('creates a karyawan account from the dashboard', function () {
 
     expect($user->role)->toBe(User::ROLE_KARYAWAN)
         ->and($user->outlet)->toBe('Gandaria City')
-        ->and($user->late_tolerance_minutes)->toBe(10)
+        ->and($user->shift->nama)->toBe('Siang')
         ->and($user->is_active)->toBeTrue()
         ->and(Hash::check('rahasia123', $user->password))->toBeTrue();
 });
@@ -245,7 +255,7 @@ it('summarises hours and lateness per karyawan', function () {
 
     expect($stats)->toHaveCount(1)
         ->and($stats[0]['days'])->toBe(1)
-        ->and($stats[0]['hours'])->toBe(8.0)
+        ->and($stats[0]['minutes'])->toBe(480)
         ->and($stats[0]['late_minutes'])->toBe(15);
 });
 
@@ -438,4 +448,106 @@ it('puts photo links in the csv export', function () {
 
     expect($csv)->toContain('Foto Masuk')
         ->toContain(route('attendance.photo', [Attendance::sole(), 'in']));
+});
+
+// ── Shift pagi dan siang ────────────────────────────────────────────────────
+
+it('ships two shifts, pagi and siang, ordered by start time', function () {
+    expect(Shift::aktif()->pluck('nama')->all())->toBe(['Pagi', 'Siang']);
+});
+
+it('counts lateness against the siang shift for a siang karyawan', function () {
+    $siang = shift('Siang');
+    $siang->update(['jam_masuk' => '15:00', 'toleransi_menit' => 10]);
+
+    $user = karyawan(['shift_id' => $siang->id]);
+
+    $this->travelTo(now()->setTime(15, 30));
+
+    Livewire::actingAs($user)
+        ->test('attendance.⚡absen')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit');
+
+    expect(Attendance::sole()->late_minutes)->toBe(20);
+});
+
+it('does not call a siang karyawan late for arriving at the pagi hour', function () {
+    $user = karyawan(['shift_id' => shift('Siang')->id]);
+
+    $this->travelTo(now()->setTime(9, 0));
+
+    Livewire::actingAs($user)
+        ->test('attendance.⚡absen')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit');
+
+    expect(Attendance::sole()->late_minutes)->toBe(0);
+});
+
+it('changes the shift hour for everyone on that shift at once', function () {
+    $pagi = shift('Pagi');
+    karyawan(['shift_id' => $pagi->id]);
+    karyawan(['shift_id' => $pagi->id]);
+
+    Livewire::actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->test('attendance.⚡dashboard')
+        ->set("shiftForm.{$pagi->id}.jam", '08:30')
+        ->set("shiftForm.{$pagi->id}.toleransi", 5)
+        ->call('saveShifts')
+        ->assertHasNoErrors();
+
+    $pagi->refresh();
+
+    expect($pagi->jamMasukSingkat())->toBe('08:30')
+        ->and($pagi->toleransi_menit)->toBe(5)
+        ->and(User::where('shift_id', $pagi->id)->count())->toBe(2);
+});
+
+it('refuses a shift hour that is not a real time', function () {
+    $pagi = shift('Pagi');
+
+    Livewire::actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->test('attendance.⚡dashboard')
+        ->set("shiftForm.{$pagi->id}.jam", 'pagi-pagi')
+        ->call('saveShifts')
+        ->assertHasErrors(["shiftForm.{$pagi->id}.jam"]);
+
+    expect($pagi->refresh()->jamMasukSingkat())->toBe('09:00');
+});
+
+it('requires a shift when creating a karyawan account', function () {
+    Livewire::actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->test('attendance.⚡dashboard')
+        ->set('name', 'Budi')
+        ->set('email', 'budi@neophoto.test')
+        ->set('password', 'rahasia123')
+        ->set('outlet', 'Blok-M')
+        ->set('shiftId', null)
+        ->call('save')
+        ->assertHasErrors(['shiftId']);
+});
+
+it('shows the karyawan their shift on the absen page', function () {
+    $this->actingAs(karyawan(['shift_id' => shift('Siang')->id]))
+        ->get('/absen')
+        ->assertOk()
+        ->assertSee('Shift Siang (15:00)');
+});
+
+it('puts the shift in the csv export', function () {
+    $user = karyawan(['name' => 'Budi', 'shift_id' => shift('Pagi')->id]);
+
+    Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_at' => now()->startOfMonth()->setTime(9, 0),
+        'clock_out_at' => now()->startOfMonth()->setTime(17, 0),
+    ]);
+
+    $csv = $this->actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->get(route('attendance.export'))
+        ->streamedContent();
+
+    expect($csv)->toContain('Shift')
+        ->toContain('Pagi (09:00)');
 });
