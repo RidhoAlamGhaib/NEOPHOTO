@@ -28,7 +28,6 @@ new class extends Component
 
     public string $outlet = '';
 
-    public ?int $shiftId = null;
 
     public bool $isActive = true;
 
@@ -46,7 +45,6 @@ new class extends Component
         $this->from = Carbon::now()->startOfMonth()->format('Y-m-d');
         $this->to = Carbon::now()->format('Y-m-d');
         $this->outlet = Outlet::activeNames()[0] ?? '';
-        $this->shiftId = Shift::aktif()->first()?->id;
         $this->loadShiftForm();
     }
 
@@ -76,7 +74,6 @@ new class extends Component
     private function karyawan()
     {
         return User::query()
-            ->with('shift')
             ->where('role', User::ROLE_KARYAWAN)
             ->when($this->outletFilter !== 'all', fn ($q) => $q->where('outlet', $this->outletFilter))
             ->orderBy('outlet')
@@ -97,6 +94,7 @@ new class extends Component
         $karyawan = $this->karyawan();
 
         $rows = Attendance::query()
+            ->with('shift:id,nama')
             ->whereIn('user_id', $karyawan->pluck('id'))
             ->whereBetween('clock_in_at', [$from, $to])
             ->get()
@@ -114,8 +112,25 @@ new class extends Component
                 'late_count' => $lateSessions->count(),
                 'late_minutes' => (int) $lateSessions->sum('late_minutes'),
                 'open' => $sessions->whereNull('clock_out_at')->count(),
+                'shifts' => $this->shiftBreakdown($sessions),
             ];
         })->all();
+    }
+
+    /**
+     * Berapa kali karyawan masuk di tiap shift, misal ['Pagi' => 4, 'Siang' => 2].
+     * Shift dipilih per absen, jadi satu orang bisa punya dua-duanya.
+     *
+     * @param  \Illuminate\Support\Collection<int, Attendance>  $sessions
+     * @return array<string, int>
+     */
+    private function shiftBreakdown($sessions): array
+    {
+        return $sessions
+            ->groupBy(fn (Attendance $a): string => $a->shift?->nama ?? 'Tanpa shift')
+            ->map->count()
+            ->sortKeys()
+            ->all();
     }
 
     /** @return \Illuminate\Database\Eloquent\Collection<int, Attendance> */
@@ -125,7 +140,7 @@ new class extends Component
         $to = Carbon::parse($this->to)->endOfDay();
 
         return Attendance::query()
-            ->with('user:id,name,outlet')
+            ->with('user:id,name,outlet', 'shift:id,nama')
             ->whereBetween('clock_in_at', [$from, $to])
             ->when($this->outletFilter !== 'all', fn ($q) => $q->where('outlet', $this->outletFilter))
             ->latest('clock_in_at')
@@ -144,7 +159,6 @@ new class extends Component
         $this->email = $user->email;
         $this->password = '';
         $this->outlet = $user->outlet ?? '';
-        $this->shiftId = $user->shift_id;
         $this->isActive = (bool) $user->is_active;
         $this->flash = '';
         $this->resetErrorBag();
@@ -155,7 +169,6 @@ new class extends Component
         $this->reset('editingId', 'name', 'email', 'password', 'isActive');
         $this->isActive = true;
         $this->outlet = Outlet::activeNames()[0] ?? '';
-        $this->shiftId = Shift::aktif()->first()?->id;
         $this->resetErrorBag();
     }
 
@@ -170,10 +183,9 @@ new class extends Component
             // Password wajib untuk akun baru, opsional saat mengedit.
             'password' => [$this->editingId === null ? 'required' : 'nullable', 'string', 'min:8'],
             'outlet' => ['required', 'string', Rule::in(Outlet::activeNames())],
-            'shiftId' => ['required', 'integer', Rule::in(Shift::aktif()->pluck('id')->all())],
         ], [], [
             'name' => 'nama', 'email' => 'email', 'password' => 'password',
-            'outlet' => 'outlet', 'shiftId' => 'shift',
+            'outlet' => 'outlet',
         ]);
 
         $attributes = [
@@ -181,7 +193,6 @@ new class extends Component
             'email' => $validated['email'],
             'outlet' => $validated['outlet'],
             'role' => User::ROLE_KARYAWAN,
-            'shift_id' => $validated['shiftId'],
             'is_active' => $this->isActive,
         ];
 
@@ -275,7 +286,9 @@ new class extends Component
         .ab-tag{display:inline-block;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;white-space:nowrap}
         .ab-tag.off{background:var(--off-bg);color:var(--off)}
         .ab-tag.open{background:var(--warn-bg);color:var(--warn)}
-        .ab-tag.shift{background:#F4EEFB;color:#5B3FD1}
+        .ab-tag.shift{background:#F4EEFB;color:#5B3FD1;margin:0 4px 4px 0}
+        .ab-catatan{display:inline-block;max-width:240px;font-size:12px;color:var(--muted);
+            white-space:normal;word-break:break-word}
         .ab-late{color:var(--bad);font-weight:700}
         .ab-dim{color:var(--muted)}
         .ab-thumb{width:34px;height:34px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
@@ -370,11 +383,11 @@ new class extends Component
                             </td>
                             <td>{{ $row['user']->outlet }}</td>
                             <td>
-                                @if ($row['user']->shift)
-                                    <span class="ab-tag shift">{{ $row['user']->shift->label() }}</span>
-                                @else
-                                    <span class="ab-dim">belum diatur</span>
-                                @endif
+                                @forelse ($row['shifts'] as $namaShift => $jumlah)
+                                    <span class="ab-tag shift">{{ $jumlah }}&times; {{ $namaShift }}</span>
+                                @empty
+                                    <span class="ab-dim">&mdash;</span>
+                                @endforelse
                             </td>
                             <td class="num">{{ $row['days'] }}</td>
                             <td class="num">{{ intdiv($row['minutes'], 60) }}j {{ $row['minutes'] % 60 }}m</td>
@@ -444,7 +457,8 @@ new class extends Component
         </h2>
         <p class="ab-hint">
             Karyawan login di <strong>/absen</strong> pakai email dan password ini. Akun karyawan tidak
-            bisa membuka halaman produk atau penjualan.
+            bisa membuka halaman produk atau penjualan. Shift tidak diatur di sini: karyawan sendiri
+            yang memilih pagi atau siang setiap kali absen masuk.
         </p>
 
         <div class="ab-row">
@@ -476,15 +490,6 @@ new class extends Component
                 @error('outlet') <span class="ab-err">{{ $message }}</span> @enderror
             </div>
             <div class="ab-f">
-                <label for="ab-shift">Shift</label>
-                <select id="ab-shift" wire:model="shiftId">
-                    @foreach ($this->shifts() as $shift)
-                        <option value="{{ $shift->id }}">{{ $shift->label() }}</option>
-                    @endforeach
-                </select>
-                @error('shiftId') <span class="ab-err">{{ $message }}</span> @enderror
-            </div>
-            <div class="ab-f">
                 <label class="ab-chk">
                     <input type="checkbox" wire:model="isActive">
                     <span>Aktif</span>
@@ -511,8 +516,9 @@ new class extends Component
             <table class="ab-t">
                 <thead>
                     <tr>
-                        <th>Tanggal</th><th>Nama</th><th>Outlet</th>
+                        <th>Tanggal</th><th>Nama</th><th>Outlet</th><th>Shift</th>
                         <th>Masuk</th><th>Pulang</th><th>Durasi</th><th>Foto</th><th>Lokasi</th>
+                        <th>Catatan</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -522,6 +528,13 @@ new class extends Component
                             <td class="num">{{ $row->clock_in_at->format('d/m/y') }}</td>
                             <td class="ab-name">{{ $row->user->name ?? '—' }}</td>
                             <td>{{ $row->outlet ?? '—' }}</td>
+                            <td>
+                                @if ($row->shift)
+                                    <span class="ab-tag shift">{{ $row->shift->nama }}</span>
+                                @else
+                                    <span class="ab-dim">&mdash;</span>
+                                @endif
+                            </td>
                             <td class="num">
                                 {{ $row->clock_in_at->format('H:i') }}
                                 @if ($row->late_minutes)
@@ -529,7 +542,7 @@ new class extends Component
                                 @endif
                             </td>
                             <td class="num">{{ $row->clock_out_at?->format('H:i') ?? '—' }}</td>
-                            <td class="num">{{ $menit === null ? '—' : intdiv($menit, 60).'j '.($menit % 60).'m' }}</td>
+                            <td class="num" style="white-space:nowrap">{{ $menit === null ? '—' : intdiv($menit, 60).'j '.($menit % 60).'m' }}</td>
                             <td>
                                 <div class="ab-thumbs">
                                     @foreach (['in', 'out'] as $which)
@@ -563,9 +576,16 @@ new class extends Component
                                     <span class="ab-dim">tanpa GPS</span>
                                 @endif
                             </td>
+                            <td>
+                                @if ($row->clock_out_note)
+                                    <span class="ab-catatan">{{ $row->clock_out_note }}</span>
+                                @else
+                                    <span class="ab-dim">&mdash;</span>
+                                @endif
+                            </td>
                         </tr>
                     @empty
-                        <tr><td colspan="8" class="ab-empty">Belum ada absen di rentang ini.</td></tr>
+                        <tr><td colspan="10" class="ab-empty">Belum ada absen di rentang ini.</td></tr>
                     @endforelse
                 </tbody>
             </table>
