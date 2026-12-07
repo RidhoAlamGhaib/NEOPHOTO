@@ -12,7 +12,8 @@ class Attendance extends Model
     use HasFactory;
 
     protected $fillable = [
-        'employee_id',
+        'user_id',
+        'outlet',
         'clock_in_at',
         'clock_in_lat',
         'clock_in_lng',
@@ -39,11 +40,11 @@ class Attendance extends Model
     }
 
     /**
-     * @return BelongsTo<Employee, $this>
+     * @return BelongsTo<User, $this>
      */
-    public function employee(): BelongsTo
+    public function user(): BelongsTo
     {
-        return $this->belongsTo(Employee::class);
+        return $this->belongsTo(User::class);
     }
 
     /** Lama kerja dalam menit, null selama belum absen pulang. */

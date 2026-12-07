@@ -36,13 +36,14 @@ class AttendanceController extends Controller
             : Carbon::now()->endOfDay();
 
         $query = Attendance::query()
-            ->with('employee:id,name,outlet')
+            ->with('user:id,name,outlet')
             ->whereBetween('clock_in_at', [$from, $to])
             ->orderBy('clock_in_at');
 
+        // Outlet disimpan di baris absen, bukan diambil dari akun, supaya
+        // riwayat tetap benar kalau karyawannya dipindah outlet.
         if (! empty($validated['outlet']) && $validated['outlet'] !== 'all') {
-            $outlet = $validated['outlet'];
-            $query->whereHas('employee', fn ($q) => $q->where('outlet', $outlet));
+            $query->where('outlet', $validated['outlet']);
         }
 
         $filename = 'absensi-'.$from->format('Ymd').'-'.$to->format('Ymd').'.csv';
@@ -66,8 +67,8 @@ class AttendanceController extends Controller
 
                     fputcsv($handle, [
                         $row->clock_in_at->format('Y-m-d'),
-                        $row->employee->name ?? '—',
-                        $row->employee->outlet ?? '—',
+                        $row->user->name ?? '—',
+                        $row->outlet ?? '—',
                         $row->clock_in_at->format('H:i:s'),
                         $row->clock_out_at?->format('H:i:s') ?? 'belum absen pulang',
                         $worked === null ? '' : number_format($worked / 60, 2, '.', ''),

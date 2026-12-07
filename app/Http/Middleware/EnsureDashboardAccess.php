@@ -17,7 +17,17 @@ class EnsureDashboardAccess
     {
         $user = $request->user();
 
-        if ($user === null || ! in_array($user->outlet, ['admin', 'superadmin', 'marketing'], true)) {
+        if ($user === null) {
+            return redirect('/login');
+        }
+
+        // Karyawan hanya punya halaman absen, jadi diarahkan ke sana daripada
+        // dibalikin ke form login padahal sudah masuk.
+        if ($user->isKaryawan()) {
+            return redirect()->route('absen');
+        }
+
+        if (! in_array($user->outlet, ['admin', 'superadmin', 'marketing'], true)) {
             return redirect('/login');
         }
 

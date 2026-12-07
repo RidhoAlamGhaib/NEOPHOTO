@@ -5,6 +5,7 @@ use App\Models\Order;
 use App\Models\promo;
 use App\Models\customer;
 use App\Models\OrderItem;
+use App\Models\Outlet;
 use App\Models\OrderItemAddon;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Support\Facades\Http;
@@ -59,7 +60,7 @@ new class extends Component
 
     // Settlement
     public string $settlementDate   = '';
-    public string $settlementOutlet = 'Blok M';
+    public string $settlementOutlet = '';
     public float  $bankSettlement   = 0;
     public array  $settlementData   = [];
     public array  $availableOutlets = [];
@@ -162,6 +163,9 @@ new class extends Component
         $this->computeSummary();
         $this->loadData();
         $this->settlementDate = Carbon::today()->format('Y-m-d');
+        // Outlet settlement diambil dari tabel outlets supaya ejaannya pasti
+        // sama dengan yang tersimpan di orders.outlet.
+        $this->settlementOutlet = Outlet::activeNames()[0] ?? '';
         $this->loadSettlement();
     }
 

@@ -12,11 +12,13 @@ use App\Http\Controllers\FrameCatalogController;
 use App\Http\Controllers\MachineStatusController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\ProductController;
+use App\Http\Middleware\DenyKaryawanAccess;
 use App\Http\Middleware\EnsureDashboardAccess;
+use App\Http\Middleware\EnsureKaryawanAccess;
 use Illuminate\Support\Facades\Route;
 
 // Route::get('/', [Controller::class, 'index']);
-Route::get('/store', [ProductController::class, 'view'])->name('store')->middleware('auth');
+Route::get('/store', [ProductController::class, 'view'])->name('store')->middleware(DenyKaryawanAccess::class);
 Route::get('/', function () {
     return view('index');
 })->name('index');
@@ -53,29 +55,29 @@ Route::get('/dashboard/frames-check', [FrameCatalogController::class, 'check'])-
     ->middleware(['auth', EnsureDashboardAccess::class, 'throttle:20,1,frames-check']);
 Route::get('/db', function () {
     return redirect('https://docs.google.com/spreadsheets/d/1q6eQ7FPGr89_bXqp8Kf_ra1E_1omKGfd/edit?gid=512633841#gid=512633841');
-})->middleware('auth');
-Route::get('/appr', [ProductController::class, 'updateappr'])->middleware('auth');
-Route::get('/run', [ProductController::class, 'runcommand'])->middleware('auth');
+})->middleware(DenyKaryawanAccess::class);
+Route::get('/appr', [ProductController::class, 'updateappr'])->middleware(DenyKaryawanAccess::class);
+Route::get('/run', [ProductController::class, 'runcommand'])->middleware(DenyKaryawanAccess::class);
 Route::get('/login', [CustomerController::class, 'index'])->name('login');
 Route::get('/logout', [CustomerController::class, 'logout'])->name('customer.logout');
 Route::get('/dashboard', [CustomerController::class, 'dashboard'])
     ->middleware(EnsureDashboardAccess::class)
     ->name('dashboard');
-Route::get('/checkout/{id}', [ProductController::class, 'index'])->name('checkout')->middleware('auth');
-Route::get('/test/{id}', [ProductController::class, 'test'])->name('test')->middleware('auth');
+Route::get('/checkout/{id}', [ProductController::class, 'index'])->name('checkout')->middleware(DenyKaryawanAccess::class);
+Route::get('/test/{id}', [ProductController::class, 'test'])->name('test')->middleware(DenyKaryawanAccess::class);
 Route::get('/customer', [CustomerController::class, 'index'])->name('customer');
 Route::get('/order/export/{id}', [CustomerController::class, 'exportSingle'])
     ->name('orders.export.single')
-    ->middleware('auth');
+    ->middleware(DenyKaryawanAccess::class);
 Route::get('/dashboard/export-orders', [CustomerController::class, 'export'])
     ->name('orders.export')
     ->middleware(['auth', EnsureDashboardAccess::class]);
 Route::get('/dashboard/machines', [MachineStatusController::class, 'index'])
     ->name('machines')
-    ->middleware('auth');
+    ->middleware(DenyKaryawanAccess::class);
 Route::get('/dashboard/machines/panel', [MachineStatusController::class, 'panel'])
     ->name('machines.panel')
-    ->middleware(['auth', 'throttle:120,1,machines-panel']);
+    ->middleware([DenyKaryawanAccess::class, 'throttle:120,1,machines-panel']);
 Route::get('/dashboard/export-code-usage', [BoothUsageController::class, 'export'])
     ->name('booth-usage.export')
     ->middleware(['auth', EnsureDashboardAccess::class]);
@@ -110,11 +112,11 @@ Route::post('/openapi/v1.0/qr/qr-mpm-notify', [BcaQrisController::class, 'notify
     ->middleware('throttle:300,1,bca-notify');
 
 // ── Absensi karyawan ───────────────────────────────────────────────────────
-// Halaman absen dibuka karyawan dari HP masing-masing; identitas dibuktikan
-// dengan PIN, bukan akun login.
+// Karyawan login dengan akunnya sendiri; outlet diambil dari akun itu, jadi
+// tidak ada pilihan outlet yang bisa salah pilih.
 Route::get('/absen', fn () => view('attendance.absen'))
     ->name('absen')
-    ->middleware('throttle:60,1,absen');
+    ->middleware([EnsureKaryawanAccess::class, 'throttle:60,1,absen']);
 
 Route::get('/dashboard/absensi', [AttendanceController::class, 'index'])
     ->name('attendance.dashboard')

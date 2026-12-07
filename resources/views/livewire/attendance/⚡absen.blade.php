@@ -1,27 +1,11 @@
 <?php
 
 use App\Models\Attendance;
-use App\Models\Employee;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\RateLimiter;
-use Livewire\Attributes\Validate;
 use Livewire\Component;
 
 new class extends Component
 {
-    /** Batas percobaan PIN per karyawan sebelum dikunci sementara. */
-    private const MAX_PIN_ATTEMPTS = 5;
-
-    private const LOCKOUT_SECONDS = 900;
-
-    public string $outlet = '';
-
-    public ?int $employeeId = null;
-
-    #[Validate('required|digits:6')]
-    public string $pin = '';
-
     public ?float $lat = null;
 
     public ?float $lng = null;
@@ -33,37 +17,6 @@ new class extends Component
     public string $resultMessage = '';
 
     public string $resultKind = '';
-
-    /** @return array<int, string> */
-    public function outlets(): array
-    {
-        return Employee::query()
-            ->where('is_active', true)
-            ->distinct()
-            ->orderBy('outlet')
-            ->pluck('outlet')
-            ->all();
-    }
-
-    /** @return \Illuminate\Support\Collection<int, Employee> */
-    public function employees()
-    {
-        if ($this->outlet === '') {
-            return collect();
-        }
-
-        return Employee::query()
-            ->where('is_active', true)
-            ->where('outlet', $this->outlet)
-            ->orderBy('name')
-            ->get(['id', 'name']);
-    }
-
-    public function updatedOutlet(): void
-    {
-        $this->employeeId = null;
-        $this->reset('resultMessage', 'resultKind');
-    }
 
     /** Dipanggil dari JS setelah browser memberi izin lokasi. */
     public function setPosition(float $lat, float $lng, ?int $accuracy = null): void
@@ -79,46 +32,61 @@ new class extends Component
         $this->geoStatus = 'denied';
     }
 
+    /** Sesi yang sedang berjalan, menentukan tombol masuk atau pulang. */
+    public function openSession(): ?Attendance
+    {
+        return auth()->user()?->openAttendance();
+    }
+
+    /**
+     * Riwayat absen milik karyawan yang sedang login, 30 hari terakhir.
+     *
+     * @return \Illuminate\Database\Eloquent\Collection<int, Attendance>
+     */
+    public function riwayat()
+    {
+        return auth()->user()
+            ->attendances()
+            ->where('clock_in_at', '>=', Carbon::now()->subDays(30))
+            ->orderByDesc('clock_in_at')
+            ->limit(31)
+            ->get();
+    }
+
+    /**
+     * Ringkasan bulan ini untuk karyawan sendiri.
+     *
+     * @return array{hari: int, jam: float, telat: int}
+     */
+    public function ringkasan(): array
+    {
+        $rows = auth()->user()
+            ->attendances()
+            ->where('clock_in_at', '>=', Carbon::now()->startOfMonth())
+            ->get();
+
+        $menit = $rows->sum(fn (Attendance $row): int => $row->workedMinutes() ?? 0);
+
+        return [
+            'hari' => $rows->count(),
+            'jam' => round($menit / 60, 1),
+            'telat' => (int) $rows->sum(fn (Attendance $row): int => (int) $row->late_minutes),
+        ];
+    }
+
     public function submit(): void
     {
-        $this->validate([
-            'employeeId' => ['required', 'integer'],
-            'pin' => ['required', 'digits:6'],
-        ], [], [
-            'employeeId' => 'nama karyawan',
-            'pin' => 'PIN',
-        ]);
+        $user = auth()->user();
 
-        $employee = Employee::query()
-            ->where('is_active', true)
-            ->find($this->employeeId);
-
-        if (! $employee) {
-            $this->fail('Karyawan tidak ditemukan atau sudah nonaktif.');
+        if ($user === null || ! $user->isKaryawan()) {
+            $this->resultKind = 'error';
+            $this->resultMessage = 'Akun ini tidak terdaftar sebagai karyawan.';
 
             return;
         }
-
-        $throttleKey = 'absen-pin:' . $employee->id;
-
-        if (RateLimiter::tooManyAttempts($throttleKey, self::MAX_PIN_ATTEMPTS)) {
-            $minutes = (int) ceil(RateLimiter::availableIn($throttleKey) / 60);
-            $this->fail("Terlalu banyak percobaan. Coba lagi dalam {$minutes} menit.");
-
-            return;
-        }
-
-        if (! Hash::check($this->pin, $employee->pin_hash)) {
-            RateLimiter::hit($throttleKey, self::LOCKOUT_SECONDS);
-            $this->fail('PIN salah.');
-
-            return;
-        }
-
-        RateLimiter::clear($throttleKey);
 
         $now = Carbon::now();
-        $open = $employee->openAttendance($now);
+        $open = $user->openAttendance($now);
 
         if ($open) {
             $open->update([
@@ -129,73 +97,87 @@ new class extends Component
             ]);
 
             $worked = $open->fresh()->workedMinutes() ?? 0;
-            $hours = intdiv($worked, 60);
-            $minutes = $worked % 60;
 
-            $this->succeed(
-                "Absen pulang tercatat {$now->format('H:i')}. Lama kerja {$hours} jam {$minutes} menit."
+            $this->resultKind = 'success';
+            $this->resultMessage = sprintf(
+                'Absen pulang tercatat %s. Lama kerja %d jam %d menit.',
+                $now->format('H:i'),
+                intdiv($worked, 60),
+                $worked % 60,
             );
 
             return;
         }
 
         Attendance::create([
-            'employee_id' => $employee->id,
+            'user_id' => $user->id,
+            'outlet' => $user->outlet,
             'clock_in_at' => $now,
             'clock_in_lat' => $this->lat,
             'clock_in_lng' => $this->lng,
             'clock_in_accuracy' => $this->accuracy,
-            'late_minutes' => $employee->lateMinutesFor($now),
+            'late_minutes' => $user->lateMinutesFor($now),
         ]);
 
-        $this->succeed("Absen masuk tercatat {$now->format('H:i')}. Selamat bekerja!");
-    }
-
-    private function succeed(string $message): void
-    {
         $this->resultKind = 'success';
-        $this->resultMessage = $message;
-        $this->reset('pin', 'employeeId');
-    }
-
-    private function fail(string $message): void
-    {
-        $this->resultKind = 'error';
-        $this->resultMessage = $message;
-        $this->reset('pin');
+        $this->resultMessage = "Absen masuk tercatat {$now->format('H:i')}. Selamat bekerja!";
     }
 }; ?>
 
 <div class="absen-wrap">
     <style>
-        .absen-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;
+        .absen-wrap{min-height:100vh;padding:24px 16px 48px;display:flex;flex-direction:column;align-items:center;
             background:linear-gradient(160deg,#fff4f9 0%,#eef2ff 100%);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
-        .absen-card{width:100%;max-width:420px;background:#fff;border-radius:18px;padding:28px 24px;
+        .absen-card{width:100%;max-width:440px;background:#fff;border-radius:18px;padding:26px 22px;
             box-shadow:0 12px 40px rgba(76,29,94,.12)}
+        .absen-card + .absen-card{margin-top:16px}
         .absen-title{margin:0 0 4px;font-size:22px;font-weight:700;color:#2b1b3d}
-        .absen-sub{margin:0 0 22px;font-size:14px;color:#6b6480}
-        .absen-field{margin-bottom:16px}
-        .absen-label{display:block;margin-bottom:6px;font-size:13px;font-weight:600;color:#453a5c}
-        .absen-input{width:100%;padding:12px 14px;border:1px solid #ded7ea;border-radius:10px;font-size:16px;
-            background:#fdfcff;color:#2b1b3d}
-        .absen-input:focus{outline:none;border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,.15)}
-        .absen-pin{letter-spacing:.5em;text-align:center;font-size:22px;font-weight:600}
-        .absen-btn{width:100%;padding:14px;border:0;border-radius:10px;background:#7c3aed;color:#fff;
-            font-size:16px;font-weight:600;cursor:pointer}
+        .absen-sub{margin:0 0 18px;font-size:14px;color:#6b6480}
+        .absen-who{padding:14px;border-radius:12px;background:#f7f4ff;margin-bottom:18px}
+        .absen-name{font-size:18px;font-weight:700;color:#2b1b3d;margin:0}
+        .absen-outlet{font-size:13px;color:#6b6480;margin:2px 0 0}
+        .absen-btn{width:100%;padding:16px;border:0;border-radius:12px;color:#fff;
+            font-size:17px;font-weight:600;cursor:pointer}
+        .btn-in{background:#7c3aed}.btn-out{background:#db2777}
         .absen-btn:disabled{background:#c4b5e8;cursor:not-allowed}
-        .absen-note{margin-top:14px;font-size:12px;text-align:center;color:#8a81a0}
+        .absen-note{margin:14px 0 0;font-size:12px;text-align:center;color:#8a81a0}
         .absen-alert{padding:12px 14px;border-radius:10px;font-size:14px;margin-bottom:18px;line-height:1.45}
         .absen-ok{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}
         .absen-bad{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}
         .absen-geo{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:18px;color:#6b6480}
         .absen-dot{width:8px;height:8px;border-radius:50%;flex:none}
         .dot-wait{background:#f59e0b}.dot-ok{background:#10b981}.dot-off{background:#ef4444}
-        .absen-err{color:#b91c1c;font-size:12px;margin-top:5px}
+        .absen-h2{margin:0 0 14px;font-size:16px;font-weight:700;color:#2b1b3d}
+        .absen-stats{display:flex;gap:10px;margin-bottom:16px}
+        .absen-stat{flex:1;padding:12px 10px;border-radius:12px;background:#f7f4ff;text-align:center}
+        .absen-stat b{display:block;font-size:19px;color:#2b1b3d}
+        .absen-stat span{font-size:11px;color:#6b6480}
+        .absen-table{width:100%;border-collapse:collapse;font-size:13px}
+        .absen-table th{text-align:left;padding:8px 6px;border-bottom:1px solid #ece8f5;
+            font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#8a81a0;font-weight:600}
+        .absen-table td{padding:9px 6px;border-bottom:1px solid #f4f1fa;color:#3b3050}
+        .absen-late{color:#b91c1c;font-weight:600}
+        .absen-empty{padding:18px 0;text-align:center;font-size:13px;color:#8a81a0}
+        .absen-logout{display:block;margin:18px auto 0;max-width:440px;width:100%;text-align:center;
+            font-size:13px;color:#7c3aed;text-decoration:none}
     </style>
 
+    @php($open = $this->openSession())
+    @php($ringkasan = $this->ringkasan())
+
     <div class="absen-card">
-        <h1 class="absen-title">Absensi Karyawan</h1>
+        <h1 class="absen-title">Absensi</h1>
         <p class="absen-sub">NEO PHOTO &middot; {{ now()->translatedFormat('l, d F Y') }}</p>
+
+        <div class="absen-who">
+            <p class="absen-name">{{ auth()->user()->name }}</p>
+            <p class="absen-outlet">
+                {{ auth()->user()->outlet ?: 'Outlet belum diatur' }}
+                @if (auth()->user()->shift_start)
+                    &middot; masuk {{ \Illuminate\Support\Str::substr(auth()->user()->shift_start, 0, 5) }}
+                @endif
+            </p>
+        </div>
 
         @if ($resultMessage)
             <div class="absen-alert {{ $resultKind === 'success' ? 'absen-ok' : 'absen-bad' }}">
@@ -208,47 +190,73 @@ new class extends Component
             @if ($geoStatus === 'ready')
                 <span>Lokasi terdeteksi{{ $accuracy ? " (akurasi ±{$accuracy} m)" : '' }}</span>
             @elseif ($geoStatus === 'denied')
-                <span>Lokasi tidak diizinkan &mdash; absen tetap bisa, tapi tanpa titik lokasi</span>
+                <span>Lokasi tidak diizinkan &mdash; absen tetap bisa, tanpa titik lokasi</span>
             @else
                 <span>Mendeteksi lokasi&hellip;</span>
             @endif
         </div>
 
-        <div class="absen-field">
-            <label class="absen-label" for="outlet">Outlet</label>
-            <select id="outlet" class="absen-input" wire:model.live="outlet">
-                <option value="">— Pilih outlet —</option>
-                @foreach ($this->outlets() as $name)
-                    <option value="{{ $name }}">{{ $name }}</option>
-                @endforeach
-            </select>
-        </div>
+        @if ($open)
+            <p class="absen-sub">Masuk sejak <strong>{{ $open->clock_in_at->format('H:i') }}</strong>.</p>
+        @endif
 
-        <div class="absen-field">
-            <label class="absen-label" for="employee">Nama</label>
-            <select id="employee" class="absen-input" wire:model="employeeId" @disabled($outlet === '')>
-                <option value="">— Pilih nama —</option>
-                @foreach ($this->employees() as $employee)
-                    <option value="{{ $employee->id }}">{{ $employee->name }}</option>
-                @endforeach
-            </select>
-            @error('employeeId') <div class="absen-err">{{ $message }}</div> @enderror
-        </div>
-
-        <div class="absen-field">
-            <label class="absen-label" for="pin">PIN</label>
-            <input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"
-                   class="absen-input absen-pin" placeholder="······" wire:model="pin">
-            @error('pin') <div class="absen-err">{{ $message }}</div> @enderror
-        </div>
-
-        <button class="absen-btn" wire:click="submit" wire:loading.attr="disabled">
-            <span wire:loading.remove wire:target="submit">Absen Masuk / Pulang</span>
+        <button class="absen-btn {{ $open ? 'btn-out' : 'btn-in' }}"
+                wire:click="submit" wire:loading.attr="disabled">
+            <span wire:loading.remove wire:target="submit">
+                {{ $open ? 'Absen Pulang' : 'Absen Masuk' }}
+            </span>
             <span wire:loading wire:target="submit">Menyimpan&hellip;</span>
         </button>
 
-        <p class="absen-note">Tekan sekali untuk masuk, tekan lagi saat pulang.</p>
+        <p class="absen-note">Waktu dan lokasi dicatat otomatis saat tombol ditekan.</p>
     </div>
+
+    <div class="absen-card">
+        <h2 class="absen-h2">Absen saya bulan ini</h2>
+
+        <div class="absen-stats">
+            <div class="absen-stat"><b>{{ $ringkasan['hari'] }}</b><span>HARI</span></div>
+            <div class="absen-stat"><b>{{ $ringkasan['jam'] }}</b><span>JAM KERJA</span></div>
+            <div class="absen-stat"><b>{{ $ringkasan['telat'] }}</b><span>MENIT TELAT</span></div>
+        </div>
+
+        <h2 class="absen-h2">Riwayat 30 hari terakhir</h2>
+
+        @php($riwayat = $this->riwayat())
+
+        @if ($riwayat->isEmpty())
+            <p class="absen-empty">Belum ada catatan absen.</p>
+        @else
+            <table class="absen-table">
+                <thead>
+                    <tr>
+                        <th>Tanggal</th>
+                        <th>Masuk</th>
+                        <th>Pulang</th>
+                        <th>Durasi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($riwayat as $row)
+                        @php($menit = $row->workedMinutes())
+                        <tr>
+                            <td>{{ $row->clock_in_at->translatedFormat('d M') }}</td>
+                            <td>
+                                {{ $row->clock_in_at->format('H:i') }}
+                                @if ($row->late_minutes)
+                                    <span class="absen-late">+{{ $row->late_minutes }}m</span>
+                                @endif
+                            </td>
+                            <td>{{ $row->clock_out_at?->format('H:i') ?? '—' }}</td>
+                            <td>{{ $menit === null ? '—' : intdiv($menit, 60).'j '.($menit % 60).'m' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+    </div>
+
+    <a href="{{ route('customer.logout') }}" class="absen-logout">Keluar dari akun</a>
 
     <script>
         document.addEventListener('livewire:initialized', () => {

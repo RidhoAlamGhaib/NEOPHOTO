@@ -1,224 +1,284 @@
 <?php
 
 use App\Models\Attendance;
-use App\Models\Employee;
+use App\Models\Outlet;
 use App\Models\User;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
 
-beforeEach(function () {
-    RateLimiter::clear('absen-pin:1');
+uses(RefreshDatabase::class);
 
-    $this->employee = Employee::factory()
-        ->withPin('123456')
-        ->create(['name' => 'Budi', 'outlet' => 'Blok-M']);
+function karyawan(array $attributes = []): User
+{
+    return User::factory()->create(array_merge([
+        'role' => User::ROLE_KARYAWAN,
+        'outlet' => 'Blok-M',
+        'is_active' => true,
+    ], $attributes));
+}
+
+// ── Halaman absen ───────────────────────────────────────────────────────────
+
+it('redirects guests away from the attendance page', function () {
+    $this->get('/absen')->assertRedirect(route('login'));
 });
 
-test('karyawan absen masuk dan lokasinya tersimpan', function () {
-    Livewire::test('attendance.⚡absen')
-        ->set('outlet', 'Blok-M')
-        ->set('employeeId', $this->employee->id)
-        ->set('pin', '123456')
-        ->call('setPosition', -6.2443, 106.8003, 15)
+it('keeps non karyawan accounts off the attendance page', function () {
+    $this->actingAs(User::factory()->create(['outlet' => 'Blok-M']))
+        ->get('/absen')
+        ->assertRedirect('/');
+});
+
+it('blocks a deactivated karyawan from the attendance page', function () {
+    $this->actingAs(karyawan(['is_active' => false]))
+        ->get('/absen')
+        ->assertForbidden();
+});
+
+it('shows the attendance page to a karyawan', function () {
+    $this->actingAs(karyawan(['name' => 'Budi']))
+        ->get('/absen')
+        ->assertOk()
+        ->assertSee('Budi')
+        ->assertSee('Blok-M')
+        ->assertSee('Absen Masuk');
+});
+
+it('records a clock in with timestamp and location for the logged in karyawan', function () {
+    $user = karyawan(['name' => 'Budi']);
+
+    Livewire::actingAs($user)
+        ->test('attendance.⚡absen')
+        ->call('setPosition', -6.2443, 106.8003, 12)
         ->call('submit')
-        ->assertSet('resultKind', 'success');
+        ->assertSee('Absen masuk tercatat');
 
-    $row = Attendance::firstOrFail();
+    $row = Attendance::sole();
 
-    expect($row->employee_id)->toBe($this->employee->id);
-    expect((float) $row->clock_in_lat)->toBe(-6.2443);
-    expect((float) $row->clock_in_lng)->toBe(106.8003);
-    expect($row->clock_in_accuracy)->toBe(15);
-    expect($row->clock_out_at)->toBeNull();
+    expect($row->user_id)->toBe($user->id)
+        ->and($row->outlet)->toBe('Blok-M')
+        ->and((float) $row->clock_in_lat)->toBe(-6.2443)
+        ->and((float) $row->clock_in_lng)->toBe(106.8003)
+        ->and($row->clock_in_accuracy)->toBe(12)
+        ->and($row->clock_in_at)->not->toBeNull()
+        ->and($row->clock_out_at)->toBeNull();
 });
 
-test('absen kedua pada hari yang sama tercatat sebagai pulang', function () {
-    $component = Livewire::test('attendance.⚡absen')
-        ->set('outlet', 'Blok-M')
-        ->set('employeeId', $this->employee->id)
-        ->set('pin', '123456')
-        ->call('submit');
+it('records a clock out on the second press of the same day', function () {
+    $user = karyawan();
 
-    $component->set('employeeId', $this->employee->id)
-        ->set('pin', '123456')
-        ->call('setPosition', -6.2500, 106.8100, 30)
+    $component = Livewire::actingAs($user)->test('attendance.⚡absen');
+
+    $component->call('setPosition', -6.2443, 106.8003, 10)->call('submit');
+    $component->call('setPosition', -6.2450, 106.8010, 15)
         ->call('submit')
-        ->assertSet('resultKind', 'success');
+        ->assertSee('Absen pulang tercatat');
 
-    expect(Attendance::count())->toBe(1);
+    $row = Attendance::sole();
 
-    $row = Attendance::firstOrFail();
-    expect($row->clock_out_at)->not->toBeNull();
-    expect((float) $row->clock_out_lat)->toBe(-6.25);
+    expect($row->clock_out_at)->not->toBeNull()
+        ->and((float) $row->clock_out_lat)->toBe(-6.245)
+        ->and(Attendance::count())->toBe(1);
 });
 
-test('PIN salah ditolak dan tidak membuat baris absen', function () {
-    Livewire::test('attendance.⚡absen')
-        ->set('outlet', 'Blok-M')
-        ->set('employeeId', $this->employee->id)
-        ->set('pin', '999999')
-        ->call('submit')
-        ->assertSet('resultKind', 'error');
-
-    expect(Attendance::count())->toBe(0);
-});
-
-test('PIN dikunci setelah lima kali salah', function () {
-    $component = Livewire::test('attendance.⚡absen')
-        ->set('outlet', 'Blok-M')
-        ->set('employeeId', $this->employee->id);
-
-    foreach (range(1, 5) as $ignored) {
-        $component->set('pin', '999999')->call('submit');
-    }
-
-    // PIN yang benar pun harus ditolak selama masih terkunci.
-    $component->set('pin', '123456')->call('submit');
-
-    expect(Attendance::count())->toBe(0);
-    expect($component->get('resultMessage'))->toContain('Terlalu banyak percobaan');
-});
-
-test('karyawan nonaktif tidak bisa absen', function () {
-    $inactive = Employee::factory()->withPin('123456')->inactive()
-        ->create(['outlet' => 'Blok-M']);
-
-    Livewire::test('attendance.⚡absen')
-        ->set('outlet', 'Blok-M')
-        ->set('employeeId', $inactive->id)
-        ->set('pin', '123456')
-        ->call('submit')
-        ->assertSet('resultKind', 'error');
-
-    expect(Attendance::count())->toBe(0);
-});
-
-test('keterlambatan dihitung dari jam masuk dan toleransi', function () {
-    $employee = Employee::factory()->withPin('123456')
-        ->shiftStartingAt('09:00', 10)
-        ->create(['outlet' => 'Neo Soho']);
-
-    Carbon::setTestNow(Carbon::parse('2026-12-07 09:25:00'));
-
-    Livewire::test('attendance.⚡absen')
-        ->set('outlet', 'Neo Soho')
-        ->set('employeeId', $employee->id)
-        ->set('pin', '123456')
-        ->call('submit');
-
-    expect(Attendance::firstOrFail()->late_minutes)->toBe(15);
-
-    Carbon::setTestNow();
-});
-
-test('absen tetap tersimpan walau GPS ditolak', function () {
-    Livewire::test('attendance.⚡absen')
-        ->set('outlet', 'Blok-M')
-        ->set('employeeId', $this->employee->id)
-        ->set('pin', '123456')
+it('still records attendance when the browser refuses location', function () {
+    Livewire::actingAs(karyawan())
+        ->test('attendance.⚡absen')
         ->call('setGeoDenied')
         ->call('submit')
-        ->assertSet('resultKind', 'success');
+        ->assertSee('Absen masuk tercatat');
 
-    $row = Attendance::firstOrFail();
-    expect($row->clock_in_lat)->toBeNull();
+    $row = Attendance::sole();
+
+    expect($row->clock_in_lat)->toBeNull()
+        ->and($row->clock_in_at)->not->toBeNull();
 });
 
-test('sesi yang terlupa kemarin tidak ditutup oleh absen hari ini', function () {
+it('counts late minutes against the shift start plus tolerance', function () {
+    $user = karyawan(['shift_start' => '09:00', 'late_tolerance_minutes' => 10]);
+
+    $this->travelTo(now()->setTime(9, 25));
+
+    Livewire::actingAs($user)->test('attendance.⚡absen')->call('submit');
+
+    expect(Attendance::sole()->late_minutes)->toBe(15);
+});
+
+it('records no lateness while still inside the tolerance', function () {
+    $user = karyawan(['shift_start' => '09:00', 'late_tolerance_minutes' => 15]);
+
+    $this->travelTo(now()->setTime(9, 10));
+
+    Livewire::actingAs($user)->test('attendance.⚡absen')->call('submit');
+
+    expect(Attendance::sole()->late_minutes)->toBe(0);
+});
+
+it('leaves lateness empty when no shift start is configured', function () {
+    Livewire::actingAs(karyawan(['shift_start' => null]))
+        ->test('attendance.⚡absen')
+        ->call('submit');
+
+    expect(Attendance::sole()->late_minutes)->toBeNull();
+});
+
+it('starts a new session instead of closing a session left open for days', function () {
+    $user = karyawan();
+
     Attendance::factory()->create([
-        'employee_id' => $this->employee->id,
-        'clock_in_at' => Carbon::now()->subDays(1),
+        'user_id' => $user->id,
+        'outlet' => 'Blok-M',
+        'clock_in_at' => now()->subDays(2),
         'clock_out_at' => null,
     ]);
 
-    Livewire::test('attendance.⚡absen')
-        ->set('outlet', 'Blok-M')
-        ->set('employeeId', $this->employee->id)
-        ->set('pin', '123456')
+    Livewire::actingAs($user)
+        ->test('attendance.⚡absen')
         ->call('submit')
-        ->assertSet('resultKind', 'success');
+        ->assertSee('Absen masuk tercatat');
 
-    // Baris kemarin dibiarkan terbuka, absen hari ini jadi baris baru.
     expect(Attendance::count())->toBe(2);
-    expect(Attendance::whereNull('clock_out_at')->count())->toBe(2);
 });
 
-test('dashboard absensi hanya untuk staf admin', function () {
-    $this->get('/dashboard/absensi')->assertRedirect('/login');
+it('shows a karyawan only their own attendance history', function () {
+    $user = karyawan(['name' => 'Budi']);
+    $other = karyawan(['name' => 'Siti']);
 
-    $this->actingAs(User::factory()->create(['outlet' => 'Blok-M']))
-        ->get('/dashboard/absensi')->assertRedirect('/login');
-
-    $this->actingAs(User::factory()->create(['outlet' => 'admin']))
-        ->get('/dashboard/absensi')->assertOk();
-});
-
-test('export CSV memuat waktu dan koordinat', function () {
     Attendance::factory()->create([
-        'employee_id' => $this->employee->id,
-        'clock_in_at' => Carbon::now()->startOfDay()->addHours(9),
-        'clock_out_at' => Carbon::now()->startOfDay()->addHours(17),
-        'clock_out_lat' => -6.2443,
-        'clock_out_lng' => 106.8003,
+        'user_id' => $user->id,
+        'clock_in_at' => now()->subDays(1)->setTime(9, 0),
+        'clock_out_at' => now()->subDays(1)->setTime(17, 0),
+    ]);
+    Attendance::factory()->create([
+        'user_id' => $other->id,
+        'clock_in_at' => now()->subDays(1)->setTime(10, 0),
+        'clock_out_at' => now()->subDays(1)->setTime(18, 0),
+    ]);
+
+    $riwayat = Livewire::actingAs($user)->test('attendance.⚡absen')->instance()->riwayat();
+
+    expect($riwayat)->toHaveCount(1)
+        ->and($riwayat->first()->user_id)->toBe($user->id);
+});
+
+// ── Dashboard admin ─────────────────────────────────────────────────────────
+
+it('keeps the attendance dashboard away from outlet staff', function () {
+    $this->actingAs(User::factory()->create(['outlet' => 'Blok-M']))
+        ->get('/dashboard/absensi')
+        ->assertRedirect('/login');
+});
+
+it('sends a karyawan who opens the dashboard back to the attendance page', function () {
+    $this->actingAs(karyawan())
+        ->get('/dashboard/absensi')
+        ->assertRedirect(route('absen'));
+});
+
+it('creates a karyawan account from the dashboard', function () {
+    Livewire::actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->test('attendance.⚡dashboard')
+        ->set('name', 'Budi')
+        ->set('email', 'budi@neophoto.test')
+        ->set('password', 'rahasia123')
+        ->set('outlet', 'Gandaria City')
+        ->set('shiftStart', '09:00')
+        ->set('tolerance', 10)
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $user = User::where('email', 'budi@neophoto.test')->sole();
+
+    expect($user->role)->toBe(User::ROLE_KARYAWAN)
+        ->and($user->outlet)->toBe('Gandaria City')
+        ->and($user->late_tolerance_minutes)->toBe(10)
+        ->and($user->is_active)->toBeTrue()
+        ->and(Hash::check('rahasia123', $user->password))->toBeTrue();
+});
+
+it('refuses an outlet that is not open', function () {
+    Livewire::actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->test('attendance.⚡dashboard')
+        ->set('name', 'Budi')
+        ->set('email', 'budi@neophoto.test')
+        ->set('password', 'rahasia123')
+        ->set('outlet', 'Neo Soho')
+        ->call('save')
+        ->assertHasErrors(['outlet']);
+});
+
+it('summarises hours and lateness per karyawan', function () {
+    $user = karyawan(['name' => 'Budi']);
+
+    Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_at' => now()->startOfMonth()->setTime(9, 15),
+        'clock_out_at' => now()->startOfMonth()->setTime(17, 15),
+        'late_minutes' => 15,
+    ]);
+
+    $stats = Livewire::actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->test('attendance.⚡dashboard')
+        ->instance()
+        ->stats();
+
+    expect($stats)->toHaveCount(1)
+        ->and($stats[0]['days'])->toBe(1)
+        ->and($stats[0]['hours'])->toBe(8.0)
+        ->and($stats[0]['late_minutes'])->toBe(15);
+});
+
+it('exports attendance as csv with map links', function () {
+    $user = karyawan(['name' => 'Budi']);
+
+    Attendance::factory()->create([
+        'user_id' => $user->id,
+        'outlet' => 'Blok-M',
+        'clock_in_at' => now()->startOfMonth()->setTime(9, 0),
+        'clock_out_at' => now()->startOfMonth()->setTime(17, 0),
     ]);
 
     $response = $this->actingAs(User::factory()->create(['outlet' => 'admin']))
         ->get(route('attendance.export'));
 
-    $response->assertOk();
-    $response->assertHeader('content-type', 'text/csv; charset=UTF-8');
+    $response->assertOk()->assertHeader('content-type', 'text/csv; charset=UTF-8');
 
     $csv = $response->streamedContent();
 
-    expect($csv)->toContain('Budi');
-    expect($csv)->toContain('Blok-M');
-    expect($csv)->toContain('https://www.google.com/maps?q=');
-    expect($csv)->toContain('Lama Kerja (jam)');
+    expect($csv)->toContain('Budi')
+        ->toContain('Blok-M')
+        ->toContain('https://www.google.com/maps?q=');
 });
 
-test('admin bisa menambah karyawan lewat dashboard', function () {
-    $this->actingAs(User::factory()->create(['outlet' => 'admin']));
+// ── Tabel outlets ───────────────────────────────────────────────────────────
 
-    Livewire::test('attendance.⚡dashboard')
-        ->set('name', 'Siti')
-        ->set('outlet', 'Gandaria City')
-        ->set('shiftStart', '10:00')
-        ->set('tolerance', 15)
-        ->set('pin', '654321')
-        ->call('save');
-
-    $created = Employee::where('name', 'Siti')->firstOrFail();
-
-    expect($created->outlet)->toBe('Gandaria City');
-    expect($created->late_tolerance_minutes)->toBe(15);
-    expect(Hash::check('654321', $created->pin_hash))->toBeTrue();
+it('seeds only the two open outlets as active', function () {
+    expect(Outlet::activeNames())->toBe(['Blok-M', 'Gandaria City'])
+        ->and(Outlet::allNames())->toContain('Neo Soho', 'Kota Kasablanka');
 });
 
-test('karyawan baru wajib punya PIN', function () {
-    $this->actingAs(User::factory()->create(['outlet' => 'admin']));
-
-    Livewire::test('attendance.⚡dashboard')
-        ->set('name', 'Tanpa PIN')
-        ->set('outlet', 'Blok-M')
-        ->call('save')
-        ->assertHasErrors('pin');
-
-    expect(Employee::where('name', 'Tanpa PIN')->exists())->toBeFalse();
+it('treats blok m and blok-m as the same outlet', function () {
+    expect(Outlet::canonical('Blok M'))->toBe('Blok-M')
+        ->and(Outlet::canonical('blok-m'))->toBe('Blok-M')
+        ->and(Outlet::sameOutlet('Blok M', 'Blok-M'))->toBeTrue()
+        ->and(Outlet::canonical('Outlet Antah Berantah'))->toBeNull();
 });
 
-test('statistik menghitung hari hadir dan jam kerja', function () {
-    $this->actingAs(User::factory()->create(['outlet' => 'admin']));
+// ── Batas akses kasir vs karyawan ───────────────────────────────────────────
 
-    Attendance::factory()->create([
-        'employee_id' => $this->employee->id,
-        'clock_in_at' => Carbon::now()->startOfDay()->addHours(9),
-        'clock_out_at' => Carbon::now()->startOfDay()->addHours(17),
-    ]);
+it('keeps karyawan accounts out of the kasir pages', function (string $path) {
+    $this->actingAs(karyawan())
+        ->get($path)
+        ->assertRedirect(route('absen'));
+})->with([
+    '/store',
+    '/checkout/1',
+    '/dashboard/machines',
+]);
 
-    $stats = Livewire::test('attendance.⚡dashboard')->instance()->stats();
-    $row = collect($stats)->firstWhere('employee.id', $this->employee->id);
-
-    expect($row['days'])->toBe(1);
-    expect($row['hours'])->toBe(8.0);
+it('still lets a kasir account open the kasir pages', function () {
+    $this->actingAs(User::factory()->create(['outlet' => 'Blok-M', 'role' => null]))
+        ->get('/dashboard/machines')
+        ->assertOk();
 });

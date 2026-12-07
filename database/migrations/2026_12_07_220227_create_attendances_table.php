@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
  * belum absen pulang.
  *
  * Koordinat disimpan apa adanya sebagai bukti, tanpa dihitung jaraknya ke
- * outlet. decimal(10,7) cukup untuk presisi ~1 cm.
+ * outlet. decimal(10,7) cukup untuk presisi sekitar satu sentimeter.
  */
 return new class extends Migration
 {
@@ -18,7 +18,10 @@ return new class extends Migration
     {
         Schema::create('attendances', function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('employee_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+
+            /** Outlet saat absen dicatat, supaya riwayat tidak berubah kalau karyawan dipindah. */
+            $table->string('outlet')->nullable();
 
             $table->timestamp('clock_in_at');
             $table->decimal('clock_in_lat', 10, 7)->nullable();
@@ -35,8 +38,9 @@ return new class extends Migration
 
             $table->timestamps();
 
-            $table->index(['employee_id', 'clock_in_at']);
+            $table->index(['user_id', 'clock_in_at']);
             $table->index('clock_in_at');
+            $table->index('outlet');
         });
     }
 

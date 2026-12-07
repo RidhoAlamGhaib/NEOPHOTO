@@ -2,7 +2,7 @@
 
 namespace Database\Factories;
 
-use App\Models\Employee;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -15,26 +15,18 @@ class AttendanceFactory extends Factory
      */
     public function definition(): array
     {
-        $clockInAt = now()->subHours(8);
-
         return [
-            'employee_id' => Employee::factory(),
-            'clock_in_at' => $clockInAt,
+            'user_id' => User::factory()->state([
+                'role' => User::ROLE_KARYAWAN,
+                'outlet' => 'Blok-M',
+            ]),
+            'outlet' => 'Blok-M',
+            'clock_in_at' => now()->subHours(8),
             'clock_in_lat' => -6.2443,
             'clock_in_lng' => 106.8003,
             'clock_in_accuracy' => 20,
             'clock_out_at' => null,
             'late_minutes' => null,
         ];
-    }
-
-    public function closed(): static
-    {
-        return $this->state(fn (array $attributes): array => [
-            'clock_out_at' => \Illuminate\Support\Carbon::parse($attributes['clock_in_at'])->addHours(8),
-            'clock_out_lat' => -6.2443,
-            'clock_out_lng' => 106.8003,
-            'clock_out_accuracy' => 20,
-        ]);
     }
 }
