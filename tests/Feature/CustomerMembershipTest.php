@@ -54,7 +54,7 @@ test('members must verify their email before registration is completed', functio
     $this->post(route('membership.verify-email'), [
         'email' => 'MEMBER@EXAMPLE.COM',
         'code' => $code,
-    ])->assertRedirect(route('index'));
+    ])->assertRedirect(route('members.index'));
 
     $membership = CustomerMembership::query()->firstOrFail();
 
@@ -111,7 +111,7 @@ test('member registration links the latest customer with the same phone number',
     $this->post(route('membership.verify-email'), [
         'email' => 'member@example.com',
         'code' => $code,
-    ])->assertRedirect(route('index'));
+    ])->assertRedirect(route('members.index'));
 
     $membership = CustomerMembership::query()->firstOrFail();
 
@@ -242,7 +242,7 @@ test('pending registrations can resend a code after the cooldown', function () {
     $this->post(route('membership.verify-email'), [
         'email' => 'member@example.com',
         'code' => $code,
-    ])->assertRedirect(route('index'));
+    ])->assertRedirect(route('members.index'));
 
     $this->assertDatabaseCount('customer_memberships', 1);
 });

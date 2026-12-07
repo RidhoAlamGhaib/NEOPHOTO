@@ -170,7 +170,8 @@ class CustomerMembershipController extends Controller
         Auth::guard('member')->login($membership);
         $request->session()->regenerate();
 
-        return $this->home($request)->with('status', 'Email terverifikasi. Akun member kamu siap dipakai.');
+        return $this->afterVerification($request)
+            ->with('status', 'Email terverifikasi. Akun member kamu siap dipakai.');
     }
 
     public function resendVerification(Request $request): RedirectResponse
@@ -216,6 +217,22 @@ class CustomerMembershipController extends Controller
         return $this->home($request)
             ->with('membershipPendingEmail', $validated['email'])
             ->with('membershipVerificationStatus', self::RESEND_MESSAGE);
+    }
+
+    /**
+     * Selesai mendaftar, member dibawa ke halaman profilnya sendiri, bukan beranda:
+     * di sana ada riwayat belanja dan perjalanan membernya.
+     *
+     * Kecuali kalau dia mendaftar dari halaman soft file. Di sana dia kembali ke
+     * sesinya, karena kembalinya itu yang membuat sesi tersebut tersimpan.
+     */
+    private function afterVerification(Request $request): RedirectResponse
+    {
+        $to = $request->input('return_to');
+
+        return is_string($to) && preg_match('#^/s/'.SoftfileController::CODE_PATTERN.'$#', $to)
+            ? redirect($to)
+            : redirect()->route('members.index');
     }
 
     /**
