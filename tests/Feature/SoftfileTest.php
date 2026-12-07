@@ -4,6 +4,7 @@ use App\Models\CustomerMembership;
 use App\Models\SoftfileSession;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -79,15 +80,15 @@ test('the page shows the photos, videos and the time left', function () {
     softfileRegister();
 
     $this->get('/s/Ab3dE5gH')->assertOk()
-        ->assertSee('Fotomu udah')
-        ->assertSee('Dihapus otomatis dalam')
+        ->assertSee('Foto kamu')
+        ->assertSee('Dihapus <b>', false)
         ->assertSeeInOrder(['Foto cetak', 'Video', 'Behind the scene', 'Foto individu', 'Foto 1', 'Dipilih', 'Foto 2'])
         ->assertSee('lh3.googleusercontent.com/d/IMG_strip_xxxxxxxx', false)
         ->assertSee('drive.usercontent.google.com/download?id=VID_bts_xxxxxxxxxx', false)
         ->assertDontSee('TXT_thanks_xxxxxxx')
         ->assertSee('Simpan sesi ini sampai')
         ->assertSee('3 bulan')
-        ->assertSee('Daftar member pakai email');
+        ->assertSee('Daftar member');
 });
 
 test('an unknown code waits for the booth, an old one says it is removed', function () {
@@ -95,7 +96,7 @@ test('an unknown code waits for the booth, an old one says it is removed', funct
 
     softfileRegister();
     $this->travel(4)->days();
-    $this->get('/s/Ab3dE5gH')->assertOk()->assertSee('sudah dihapus')->assertDontSee('Dihapus otomatis dalam');
+    $this->get('/s/Ab3dE5gH')->assertOk()->assertSee('sudah dihapus')->assertDontSee('Dihapus <b>', false);
 });
 
 test('a logged in member keeps the session for three months', function () {
@@ -158,4 +159,59 @@ test('the booth gets the due folders and never a held one', function () {
     $due(['FOLDER_abcdefghij123', 'FOLDER_held_000000'])->assertOk()->assertJson(['due' => ['FOLDER_other_00000']]);
     expect(SoftfileSession::where('code', 'Ab3dE5gH')->value('deleted_at'))->not->toBeNull()
         ->and(SoftfileSession::where('code', 'Held1234')->value('deleted_at'))->toBeNull();
+});
+
+/** Pesanan yang dibayar di booth untuk sesi yang sama dengan softfileRegister(). */
+function orderForSession(string $sessionId = 'NEO-20261207_101010-ab12'): void
+{
+    $customerId = DB::table('customers')->insertGetId([
+        'name' => 'Budi Santoso', 'email' => 'budi@contoh.test', 'telp' => '08990001111',
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    DB::table('orders')->insert([
+        'customer_id' => $customerId, 'status' => 'paid', 'order-UC' => $sessionId,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+}
+
+test('the member form is filled from the contact on this session order', function () {
+    fakeDrive();
+    softfileRegister();
+    orderForSession();
+
+    $this->get('/s/Ab3dE5gH')->assertOk()
+        ->assertSee('Diisi dari data pesanan sesi ini')
+        ->assertSee('value="Budi Santoso"', false)
+        ->assertSee('value="budi@contoh.test"', false)
+        ->assertSee('value="08990001111"', false);
+});
+
+test('a session without a matching order leaves the member form empty', function () {
+    fakeDrive();
+    softfileRegister();
+    orderForSession('NEO-20261207_999999-zz99');
+
+    $this->get('/s/Ab3dE5gH')->assertOk()
+        ->assertDontSee('Diisi dari data pesanan sesi ini')
+        ->assertDontSee('budi@contoh.test');
+});
+
+test('a signed in member never sees the contact of the order', function () {
+    fakeDrive();
+    softfileRegister();
+    orderForSession();
+
+    $this->actingAs(member(), 'member')->get('/s/Ab3dE5gH')->assertOk()
+        ->assertDontSee('budi@contoh.test')
+        ->assertDontSee('08990001111');
+});
+
+test('the page tells the customer to look in the spam folder', function () {
+    fakeDrive();
+    softfileRegister();
+
+    $this->get('/s/Ab3dE5gH')->assertOk()
+        ->assertSee('cek folder')
+        ->assertSee('Promosi');
 });

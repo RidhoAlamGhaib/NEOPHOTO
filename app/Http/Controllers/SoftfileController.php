@@ -144,7 +144,7 @@ class SoftfileController extends Controller
             // Normally the booth's message arrives within seconds of the print.
             return response()->view('softfile.show', [
                 'state' => 'pending', 'row' => null, 'files' => null, 'member' => $member,
-                'code' => $code, 'days' => self::days(), 'holdDays' => self::holdDays(),
+                'contact' => null, 'code' => $code, 'days' => self::days(), 'holdDays' => self::holdDays(),
             ], 404)->header('Cache-Control', 'no-store');
         }
 
@@ -162,6 +162,8 @@ class SoftfileController extends Controller
 
         return response()->view('softfile.show', [
             'state' => $state, 'row' => $row, 'files' => $files, 'member' => $member,
+            // Hanya untuk yang belum masuk: form daftar diisi awal dari data pesanannya.
+            'contact' => $member === null ? $row->orderContact() : null,
             'code' => $row->code, 'days' => self::days(), 'holdDays' => self::holdDays(),
         ])->header('Cache-Control', 'no-store');
     }

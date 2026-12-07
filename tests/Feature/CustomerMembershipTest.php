@@ -352,3 +352,20 @@ test('member logout does not log out a staff account', function () {
     $this->assertGuest('member');
     $this->assertAuthenticatedAs($staff, 'web');
 });
+
+test('every message about the code points at the spam folder', function () {
+    Notification::fake();
+
+    $this->post(route('membership.register'), [
+        'name' => 'Member Customer',
+        'email' => 'spam-check@example.com',
+        'phone' => '08123456780',
+        'password' => 'password',
+        'password_confirmation' => 'password',
+    ])->assertSessionHas('membershipVerificationStatus', fn (string $pesan): bool => str_contains($pesan, 'Spam'));
+
+    $this->travel(61)->seconds();
+
+    $this->post(route('membership.resend-verification'), ['email' => 'spam-check@example.com'])
+        ->assertSessionHas('membershipVerificationStatus', fn (string $pesan): bool => str_contains($pesan, 'Spam'));
+});

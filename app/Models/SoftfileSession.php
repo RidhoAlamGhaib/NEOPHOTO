@@ -6,6 +6,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
 
 /**
  * One booth session's soft file: a Google Drive folder the customer reaches through
@@ -42,6 +43,45 @@ class SoftfileSession extends Model
     public function member(): BelongsTo
     {
         return $this->belongsTo(CustomerMembership::class, 'member_id');
+    }
+
+    /**
+     * Nama, email, dan nomor HP yang dipakai pelanggan saat sesi ini dibayar.
+     *
+     * Booth mengirim session_id yang sama ke /booth/session (tersimpan sebagai
+     * orders.`order-UC`) dan ke /booth/softfile (tersimpan sebagai session_name),
+     * jadi keduanya bisa disambungkan. Dipakai untuk mengisi awal form member di
+     * halaman soft file: kode OTP dikirim ke email yang memang sudah dia pakai.
+     *
+     * @return array{name: ?string, email: ?string, phone: ?string}|null
+     */
+    public function orderContact(): ?array
+    {
+        if ($this->session_name === null || $this->session_name === '') {
+            return null;
+        }
+
+        $row = DB::table('orders')
+            ->join('customers', 'customers.id', '=', 'orders.customer_id')
+            ->where('orders.order-UC', $this->session_name)
+            ->orderByDesc('orders.id')
+            ->first(['customers.name', 'customers.email', 'customers.telp']);
+
+        if ($row === null) {
+            return null;
+        }
+
+        $clean = static fn (?string $value): ?string => ($value = trim((string) $value)) === '' || $value === '-'
+            ? null
+            : $value;
+
+        $contact = [
+            'name' => $clean($row->name),
+            'email' => $clean($row->email),
+            'phone' => $clean($row->telp),
+        ];
+
+        return $contact['email'] === null && $contact['phone'] === null ? null : $contact;
     }
 
     /** Until when the photos stay: the later of the free period and a member's hold. */

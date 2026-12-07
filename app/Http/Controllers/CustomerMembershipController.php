@@ -25,6 +25,15 @@ class CustomerMembershipController extends Controller
 
     private const VERIFICATION_RESEND_DELAY_SECONDS = 60;
 
+    /**
+     * Email kode sering mendarat di Spam atau tab Promosi, jadi itu disebut setiap kali
+     * kode dikirim — bukan hanya saat pelanggan mengeluh kodenya tidak datang.
+     */
+    private const CHECK_SPAM_MESSAGE = 'Kode 6 digit dikirim ke emailmu. Belum masuk dalam 1 menit? Cek folder Spam dan tab Promosi di Gmail.';
+
+    /** Sengaja kabur: jawabannya sama saja apakah emailnya memang sedang mendaftar atau tidak. */
+    private const RESEND_MESSAGE = 'Kalau pendaftaranmu masih menunggu verifikasi, kode baru sudah dikirim. Cek folder Spam dan tab Promosi di Gmail juga ya.';
+
     use PasswordValidationRules;
 
     public function register(Request $request): RedirectResponse
@@ -59,7 +68,7 @@ class CustomerMembershipController extends Controller
         if ($existing && now()->lt($existing->expires_at)) {
             return $this->home($request)
                 ->with('membershipPendingEmail', $validated['email'])
-                ->with('membershipVerificationStatus', 'A verification code has already been sent. Check your inbox or request another code.');
+                ->with('membershipVerificationStatus', self::CHECK_SPAM_MESSAGE);
         }
 
         DB::table('membership_registration_verifications')
@@ -90,7 +99,7 @@ class CustomerMembershipController extends Controller
 
         return $this->home($request)
             ->with('membershipPendingEmail', $validated['email'])
-            ->with('membershipVerificationStatus', 'We sent a verification code to your email address.');
+            ->with('membershipVerificationStatus', self::CHECK_SPAM_MESSAGE);
     }
 
     public function verifyEmail(Request $request): RedirectResponse
@@ -161,7 +170,7 @@ class CustomerMembershipController extends Controller
         Auth::guard('member')->login($membership);
         $request->session()->regenerate();
 
-        return $this->home($request)->with('status', 'Your email is verified and your membership is ready.');
+        return $this->home($request)->with('status', 'Email terverifikasi. Akun member kamu siap dipakai.');
     }
 
     public function resendVerification(Request $request): RedirectResponse
@@ -206,7 +215,7 @@ class CustomerMembershipController extends Controller
 
         return $this->home($request)
             ->with('membershipPendingEmail', $validated['email'])
-            ->with('membershipVerificationStatus', 'If a registration is awaiting verification, a new code will be sent when available.');
+            ->with('membershipVerificationStatus', self::RESEND_MESSAGE);
     }
 
     /**
