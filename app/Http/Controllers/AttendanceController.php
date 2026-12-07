@@ -1,0 +1,92 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Attendance;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class AttendanceController extends Controller
+{
+    public function index(): View
+    {
+        return view('attendance.dashboard');
+    }
+
+    /**
+     * Unduh data absensi sebagai CSV. Satu baris = satu sesi kerja, lengkap
+     * dengan koordinat dan link peta untuk mengecek lokasi absen.
+     */
+    public function export(Request $request): StreamedResponse
+    {
+        $validated = $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+            'outlet' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $from = isset($validated['from'])
+            ? Carbon::parse($validated['from'])->startOfDay()
+            : Carbon::now()->startOfMonth();
+
+        $to = isset($validated['to'])
+            ? Carbon::parse($validated['to'])->endOfDay()
+            : Carbon::now()->endOfDay();
+
+        $query = Attendance::query()
+            ->with('employee:id,name,outlet')
+            ->whereBetween('clock_in_at', [$from, $to])
+            ->orderBy('clock_in_at');
+
+        if (! empty($validated['outlet']) && $validated['outlet'] !== 'all') {
+            $outlet = $validated['outlet'];
+            $query->whereHas('employee', fn ($q) => $q->where('outlet', $outlet));
+        }
+
+        $filename = 'absensi-'.$from->format('Ymd').'-'.$to->format('Ymd').'.csv';
+
+        return response()->streamDownload(function () use ($query): void {
+            $handle = fopen('php://output', 'w');
+
+            // BOM supaya Excel membaca UTF-8 dengan benar.
+            fwrite($handle, "\xEF\xBB\xBF");
+
+            fputcsv($handle, [
+                'Tanggal', 'Nama', 'Outlet',
+                'Jam Masuk', 'Jam Pulang', 'Lama Kerja (jam)', 'Telat (menit)',
+                'Lat Masuk', 'Lng Masuk', 'Akurasi Masuk (m)', 'Peta Masuk',
+                'Lat Pulang', 'Lng Pulang', 'Akurasi Pulang (m)', 'Peta Pulang',
+            ]);
+
+            $query->chunk(500, function ($rows) use ($handle): void {
+                foreach ($rows as $row) {
+                    $worked = $row->workedMinutes();
+
+                    fputcsv($handle, [
+                        $row->clock_in_at->format('Y-m-d'),
+                        $row->employee->name ?? '—',
+                        $row->employee->outlet ?? '—',
+                        $row->clock_in_at->format('H:i:s'),
+                        $row->clock_out_at?->format('H:i:s') ?? 'belum absen pulang',
+                        $worked === null ? '' : number_format($worked / 60, 2, '.', ''),
+                        $row->late_minutes ?? '',
+                        $row->clock_in_lat ?? '',
+                        $row->clock_in_lng ?? '',
+                        $row->clock_in_accuracy ?? '',
+                        $row->mapsUrl('in') ?? '',
+                        $row->clock_out_lat ?? '',
+                        $row->clock_out_lng ?? '',
+                        $row->clock_out_accuracy ?? '',
+                        $row->mapsUrl('out') ?? '',
+                    ]);
+                }
+            });
+
+            fclose($handle);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+}

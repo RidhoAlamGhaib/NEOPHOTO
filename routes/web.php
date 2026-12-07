@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\BcaQrisController;
 use App\Http\Controllers\BoothController;
 use App\Http\Controllers\BoothRemoteController;
@@ -107,3 +108,18 @@ Route::post('/openapi/v1.0/access-token/b2b', [BcaQrisController::class, 'token'
     ->middleware('throttle:60,1,bca-token');
 Route::post('/openapi/v1.0/qr/qr-mpm-notify', [BcaQrisController::class, 'notify'])
     ->middleware('throttle:300,1,bca-notify');
+
+// ── Absensi karyawan ───────────────────────────────────────────────────────
+// Halaman absen dibuka karyawan dari HP masing-masing; identitas dibuktikan
+// dengan PIN, bukan akun login.
+Route::get('/absen', fn () => view('attendance.absen'))
+    ->name('absen')
+    ->middleware('throttle:60,1,absen');
+
+Route::get('/dashboard/absensi', [AttendanceController::class, 'index'])
+    ->name('attendance.dashboard')
+    ->middleware(['auth', EnsureDashboardAccess::class]);
+
+Route::get('/dashboard/absensi/export', [AttendanceController::class, 'export'])
+    ->name('attendance.export')
+    ->middleware(['auth', EnsureDashboardAccess::class, 'throttle:20,1,absen-export']);
