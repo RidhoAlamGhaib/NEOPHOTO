@@ -60,8 +60,9 @@ Panduan di bawah pakai mailbox Plesk. Bagian DNS berlaku untuk dua-duanya.
      otomatis akan masuk ke sini.
 4. **OK**.
 
-Catat host SMTP-nya: `mail.neophotoindonesia.my.id`. Kalau nama itu belum
-resolve, pakai `localhost` — aplikasi dan mail server ada di mesin yang sama.
+Mailbox-nya dipakai sebagai alamat pengirim. Untuk host SMTP-nya, bagian
+berikutnya memakai `127.0.0.1` — aplikasi dan mail server ada di mesin yang
+sama, jadi tidak perlu bergantung pada DNS.
 
 ---
 
@@ -73,13 +74,31 @@ Buka `.env` di docroot (`/var/www/vhosts/<domain>/httpdocs/.env`), ganti blok
 ```dotenv
 MAIL_MAILER=smtp
 MAIL_SCHEME=smtp
-MAIL_HOST=mail.neophotoindonesia.my.id
-MAIL_PORT=587
-MAIL_USERNAME=noreply@neophotoindonesia.my.id
-MAIL_PASSWORD="password-dari-plesk"
+MAIL_HOST=127.0.0.1
+MAIL_PORT=25
+MAIL_USERNAME=
+MAIL_PASSWORD=
 MAIL_FROM_ADDRESS="noreply@neophotoindonesia.my.id"
 MAIL_FROM_NAME="NEO PHOTO"
 ```
+
+**Kenapa `127.0.0.1` dan bukan `mail.<domain>`.** Laravel dan mail server-nya
+ada di mesin yang sama, jadi tidak perlu lewat DNS sama sekali. Postfix
+menerima kiriman dari `127.0.0.1` tanpa login, dan DKIM tetap ditandatangani
+Plesk saat email keluar — jadi tidak ada ruginya untuk deliverability.
+
+Pakai `mail.<domain>` dengan port 587 dan password hanya kalau aplikasinya
+nanti pindah ke mesin lain. Syaratnya A record `mail` harus ada, lihat bagian
+5. Tanpa record itu errornya:
+
+```
+php_network_getaddresses: getaddrinfo for mail.<domain> failed:
+Name or service not known
+```
+
+Yang tidak akan jalan: `127.0.0.1` dengan port 587 dan password. Sertifikat
+TLS-nya tidak cocok dengan nama "127.0.0.1", jadi verifikasinya gagal. Kalau
+mau pakai auth, pakai nama host aslinya.
 
 ### Yang gampang bikin salah di sini
 
@@ -94,10 +113,10 @@ Isi `MAIL_SCHEME` yang benar:
 |---|---|---|
 | 587 | `smtp` | STARTTLS. Ini yang dipakai di atas. |
 | 465 | `smtps` | TLS langsung dari awal. |
-| 25 | `smtp` | Sering diblokir provider, hindari. |
+| 25 | `smtp` | Diblokir kalau keluar internet, tapi aman ke `127.0.0.1`. |
 
 Kalau `MAIL_SCHEME` dikosongkan, Laravel menebak dari port: 465 jadi `smtps`,
-sisanya `smtp`. Jadi kombinasi port 587 tanpa `MAIL_SCHEME` tetap jalan — tapi
+sisanya `smtp`. Jadi kombinasi port 25 atau 587 tanpa `MAIL_SCHEME` tetap jalan — tapi
 lebih baik ditulis biar jelas.
 
 **`MAIL_PASSWORD` wajib dalam kutip** kalau password-nya ada karakter seperti
@@ -171,33 +190,71 @@ lu sendiri, pastikan kode 6 digitnya sampai.
 
 ---
 
-## 5. DNS di Cloudflare (bukan di Plesk)
+## 5. DNS: record yang harus ada
 
-**Penting:** nameserver domain ini mengarah ke **Cloudflare**, bukan ke Plesk.
-Artinya zona DNS di dalam Plesk **tidak dibaca siapa pun**. Semua record
-harus ditambahkan di dashboard Cloudflare. Ini sumber kebingungan paling
-sering: record-nya kelihatan ada di Plesk, tapi di internet tidak ada.
-
-Cek dulu record mana yang sudah ada:
+Domain ini pernah pakai Cloudflare, lalu pindah. Jadi **langkah pertama selalu
+sama: pastikan dulu DNS-nya sekarang dipegang siapa.** Record yang benar tapi
+ditaruh di panel yang sudah tidak dipakai sama saja dengan tidak ada — ini
+sumber kebingungan paling sering.
 
 ```bash
-dig +short TXT neophotoindonesia.my.id
+dig +short NS neophotoindonesia.my.id @8.8.8.8
+```
+
+Hasilnya menentukan ke mana record di bawah ditambahkan:
+
+| Jawaban `NS` | Record ditambahkan di |
+| --- | --- |
+| `ns1.<server-lu>` / nameserver Plesk | Plesk → domain → **DNS Settings** |
+| nameserver registrar (Niagahoster, Rumahweb, dsb.) | panel registrar |
+| `*.ns.cloudflare.com` | dashboard Cloudflare |
+
+Kalau nameserver-nya sudah mengarah ke Plesk, zona DNS di Plesk jadi hidup dan
+sebagian besar record di bawah **dibuat otomatis** oleh Plesk. Tinggal dicek,
+tidak perlu diketik ulang.
+
+### A record `mail` — ini yang bikin error "Name or service not known"
+
+```
+Type: A    Name: mail    Value: <ip publik server>
+```
+
+Tanpa ini, `MAIL_HOST=mail.neophotoindonesia.my.id` tidak bisa diterjemahkan
+jadi IP dan koneksi gagal sebelum SMTP-nya dimulai. Plesk membuat record ini
+otomatis di zonanya sendiri; di panel lain harus ditambah manual.
+
+Kalau DNS-nya ada di layanan yang punya proxy (Cloudflare dengan awan oranye),
+record ini **harus** DNS-only. Proxy hanya meneruskan HTTP, tidak SMTP.
+
+Jalan pintas yang selalu bisa dipakai: `MAIL_HOST=127.0.0.1` dengan
+`MAIL_PORT=25` dan tanpa username/password. Laravel dan mail server-nya ada di
+mesin yang sama, jadi tidak lewat DNS sama sekali, dan DKIM tetap
+ditandatangani Plesk saat email keluar. Pakai ini supaya email jalan dulu;
+record `mail` tetap diurus untuk rapinya.
+
+Jangan pakai `127.0.0.1` dengan port 587 dan password: sertifikat TLS-nya tidak
+cocok dengan nama "127.0.0.1" dan verifikasinya gagal.
+
+### Cek dulu yang sudah ada
+
+```bash
+dig +short MX neophotoindonesia.my.id @8.8.8.8
+dig +short A mail.neophotoindonesia.my.id @8.8.8.8
+dig +short TXT neophotoindonesia.my.id @8.8.8.8
 dig +short TXT default._domainkey.neophotoindonesia.my.id @8.8.8.8
-dig +short TXT _dmarc.neophotoindonesia.my.id
+dig +short TXT _dmarc.neophotoindonesia.my.id @8.8.8.8
 ```
 
 ### SPF
 
 Memberi tahu penerima bahwa server ini boleh mengirim email untuk domainmu.
 
-Di Cloudflare → **DNS** → **Add record**:
+```
+Type: TXT    Name: @    Value: v=spf1 a mx ip4:<ip-server> ~all
+```
 
-- **Type**: TXT
-- **Name**: `@`
-- **Content**: `v=spf1 a mx ip4:<ip-server> ~all`
-
-Ganti `<ip-server>` dengan IP publik server (lihat di Plesk, atau
-`curl -s ifconfig.me`).
+Ganti `<ip-server>` dengan IP publik server (`hostname -I` di server, atau
+lihat di Plesk).
 
 Satu domain **hanya boleh punya satu record SPF**. Kalau sudah ada, jangan
 bikin baru — gabungkan isinya ke yang lama.
@@ -208,31 +265,30 @@ Menandatangani email supaya penerima bisa memastikan isinya tidak diubah.
 
 1. Di Plesk: domain lu → **Mail Settings** → centang
    **Use DKIM spam protection system to sign outgoing mail** → **OK**.
-2. Plesk akan menampilkan public key-nya dalam pop-up. Copy.
-3. Di Cloudflare → **Add record**:
-   - **Type**: TXT
-   - **Name**: `default._domainkey`
-   - **Content**: isi yang dari Plesk (dimulai `v=DKIM1; k=rsa; p=...`)
+2. Kalau DNS-nya di Plesk, selesai — Plesk menulis record-nya sendiri.
+   Kalau di panel lain, Plesk menampilkan public key-nya dalam pop-up; copy,
+   lalu tambahkan manual:
+
+```
+Type: TXT    Name: default._domainkey    Value: v=DKIM1; k=rsa; p=...
+```
 
 Catatan:
 
 - **Selector-nya selalu `default`** dan tidak bisa diganti di Plesk untuk
   Linux. Jadi nama record-nya pasti `default._domainkey`.
-- Sejak Obsidian 18.0.55, key-nya 2048-bit, dan isinya lebih panjang dari
-  batas 255 karakter per string TXT. Cloudflare memecahnya otomatis, jadi
-  paste apa adanya. Kalau pindah ke panel DNS lain yang tidak otomatis,
-  key-nya harus dipecah manual jadi beberapa string berkutip.
-- DKIM itu record TXT, dan TXT **tidak pernah** lewat proxy Cloudflare. Jadi
-  tidak ada urusan awan oranye/abu-abu di sini. Yang perlu abu-abu (DNS only)
-  cuma kalau nanti pindah ke layanan pengirim yang minta record **CNAME**.
+- Sejak Obsidian 18.0.55 key-nya 2048-bit, dan isinya lebih panjang dari batas
+  255 karakter per string TXT. Panel DNS yang baik memecahnya otomatis — paste
+  apa adanya lalu cek hasilnya dengan `dig`. Kalau yang keluar terpotong,
+  key-nya harus dipecah manual jadi beberapa string berkutip dalam satu record.
 
 ### DMARC
 
 Memberi tahu penerima harus diapakan email yang gagal SPF/DKIM.
 
-- **Type**: TXT
-- **Name**: `_dmarc`
-- **Content**: `v=DMARC1; p=none; rua=mailto:admin@neophotoindonesia.my.id`
+```
+Type: TXT    Name: _dmarc    Value: v=DMARC1; p=none; rua=mailto:admin@neophotoindonesia.my.id
+```
 
 Mulai dari `p=none` dulu: itu mode "pantau saja", tidak ada email yang ditolak.
 Setelah beberapa minggu dan laporannya bersih, naikkan ke `p=quarantine`.
@@ -289,7 +345,9 @@ email masuk tabel `jobs` dan diam di situ — gejalanya sama persis dengan
 - [ ] `artisan config:clear` lalu `config:cache`
 - [ ] Tes `Mail::raw` sampai ada email masuk
 - [ ] Daftar member percobaan, kode 6 digitnya sampai
-- [ ] SPF di Cloudflare
-- [ ] DKIM nyala di Plesk, TXT `default._domainkey` di Cloudflare
-- [ ] DMARC `p=none` di Cloudflare
+- [ ] `dig NS` dicek dulu — tahu DNS-nya dipegang panel yang mana
+- [ ] A record `mail` mengarah ke IP server (atau pakai `MAIL_HOST=127.0.0.1`)
+- [ ] SPF terpasang
+- [ ] DKIM nyala di Plesk, TXT `default._domainkey` terbaca lewat `dig`
+- [ ] DMARC `p=none` terpasang
 - [ ] Skor mail-tester.com 8/10 ke atas

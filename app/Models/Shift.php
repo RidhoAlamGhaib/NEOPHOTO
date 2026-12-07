@@ -9,6 +9,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * Jam masuk karyawan. Dibuat dua lewat migration, Pagi dan Siang, dan jamnya
  * bisa diubah dari dashboard absensi tanpa menyentuh akun karyawannya.
+ *
+ * Shift tidak menempel di akun: karyawan memilihnya sendiri setiap kali absen
+ * masuk, dan pilihannya disimpan di sesi absen itu.
  */
 class Shift extends Model
 {
@@ -26,11 +29,11 @@ class Shift extends Model
     }
 
     /**
-     * @return HasMany<User, $this>
+     * @return HasMany<Attendance, $this>
      */
-    public function users(): HasMany
+    public function attendances(): HasMany
     {
-        return $this->hasMany(User::class);
+        return $this->hasMany(Attendance::class);
     }
 
     /** Jam masuk tanpa detik, untuk ditampilkan dan diisi ke input time. */

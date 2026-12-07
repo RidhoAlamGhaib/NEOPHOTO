@@ -14,6 +14,7 @@ class Attendance extends Model
     protected $fillable = [
         'user_id',
         'outlet',
+        'shift_id',
         'clock_in_at',
         'clock_in_lat',
         'clock_in_lng',
@@ -24,6 +25,7 @@ class Attendance extends Model
         'clock_out_lng',
         'clock_out_accuracy',
         'clock_out_photo_path',
+        'clock_out_note',
         'late_minutes',
     ];
 
@@ -47,6 +49,23 @@ class Attendance extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Shift yang dipilih karyawan saat absen masuk. Null untuk absen lama
+     * yang tercatat sebelum shift dipakai, atau kalau shift-nya sudah dihapus.
+     *
+     * @return BelongsTo<Shift, $this>
+     */
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
+    }
+
+    /** Nama shift siap tampil, misal "Pagi". */
+    public function shiftName(): string
+    {
+        return $this->shift?->nama ?? '—';
     }
 
     /** Lama kerja dalam menit, null selama belum absen pulang. */

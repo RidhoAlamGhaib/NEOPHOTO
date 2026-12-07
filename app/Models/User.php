@@ -5,7 +5,6 @@ namespace App\Models;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -80,17 +79,6 @@ class User extends Authenticatable
     }
 
     /**
-     * Shift kerja karyawan. Null berarti jam masuknya belum diatur, dan absen
-     * masuknya tidak dihitung telat.
-     *
-     * @return BelongsTo<Shift, $this>
-     */
-    public function shift(): BelongsTo
-    {
-        return $this->belongsTo(Shift::class);
-    }
-
-    /**
      * Sesi kerja yang belum ditutup dan masih masuk akal ditutup sekarang.
      * Batas 16 jam supaya karyawan yang lupa absen pulang kemarin tidak membuat
      * absen masuk hari ini malah tercatat sebagai absen pulang kemarin.
@@ -104,14 +92,5 @@ class User extends Authenticatable
             ->where('clock_in_at', '>=', $now->copy()->subHours(16))
             ->latest('clock_in_at')
             ->first();
-    }
-
-    /**
-     * Menit keterlambatan terhadap jam masuk shift-nya, nol kalau masih dalam
-     * toleransi. Null kalau karyawannya belum dikasih shift.
-     */
-    public function lateMinutesFor(CarbonInterface $clockInAt): ?int
-    {
-        return $this->shift?->lateMinutesFor($clockInAt);
     }
 }

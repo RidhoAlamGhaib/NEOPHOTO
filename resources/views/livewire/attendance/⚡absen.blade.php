@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Attendance;
+use App\Models\Shift;
 use App\Services\AttendancePhotoStorage;
 use Illuminate\Support\Carbon;
 use Livewire\Component;
@@ -21,6 +22,17 @@ new class extends Component
 
     /** Selfie hasil kompresi di HP, berupa data URL JPEG. */
     public string $photo = '';
+
+    /**
+     * Shift yang dipilih karyawan untuk absen masuk kali ini. Sengaja tidak
+     * ditebak dari jam sekarang: menebak "yang paling dekat" justru bisa
+     * menandai orang yang telat parah sebagai shift berikutnya, dan telatnya
+     * hilang begitu saja.
+     */
+    public ?int $shiftId = null;
+
+    /** Catatan opsional yang diisi karyawan saat absen pulang. */
+    public string $catatan = '';
 
     /** Dipanggil dari JS setelah browser memberi izin lokasi. */
     public function setPosition(float $lat, float $lng, ?int $accuracy = null): void
@@ -46,6 +58,23 @@ new class extends Component
     public function clearPhoto(): void
     {
         $this->photo = '';
+    }
+
+    /**
+     * Pilihan shift yang bisa dipakai karyawan hari ini.
+     *
+     * @return \Illuminate\Database\Eloquent\Collection<int, Shift>
+     */
+    public function shifts()
+    {
+        return Shift::aktif();
+    }
+
+    public function pilihShift(int $id): void
+    {
+        $this->shiftId = $id;
+        $this->resultMessage = '';
+        $this->resultKind = '';
     }
 
     /** Sesi yang sedang berjalan, menentukan tombol masuk atau pulang. */
@@ -112,6 +141,26 @@ new class extends Component
         $open = $user->openAttendance($now);
         $which = $open ? 'out' : 'in';
 
+        $shift = null;
+
+        if ($open === null) {
+            $shift = $this->shifts()->firstWhere('id', $this->shiftId);
+
+            if ($shift === null) {
+                $this->resultKind = 'error';
+                $this->resultMessage = 'Pilih shift dulu: pagi atau siang.';
+
+                return;
+            }
+        }
+
+        if (mb_strlen($this->catatan) > 500) {
+            $this->resultKind = 'error';
+            $this->resultMessage = 'Catatan kepanjangan, maksimal 500 huruf.';
+
+            return;
+        }
+
         // Foto disimpan lebih dulu: kalau gagal, tidak ada absen setengah jadi
         // yang tercatat tanpa bukti foto.
         try {
@@ -125,17 +174,21 @@ new class extends Component
         }
 
         if ($open) {
+            $catatan = trim($this->catatan);
+
             $open->update([
                 'clock_out_at' => $now,
                 'clock_out_lat' => $this->lat,
                 'clock_out_lng' => $this->lng,
                 'clock_out_accuracy' => $this->accuracy,
                 'clock_out_photo_path' => $photoPath,
+                'clock_out_note' => $catatan === '' ? null : $catatan,
             ]);
 
             $worked = $open->fresh()->workedMinutes() ?? 0;
 
             $this->photo = '';
+            $this->catatan = '';
             $this->resultKind = 'success';
             $this->resultMessage = sprintf(
                 'Absen pulang tercatat %s. Lama kerja %d jam %d menit.',
@@ -150,17 +203,23 @@ new class extends Component
         Attendance::create([
             'user_id' => $user->id,
             'outlet' => $user->outlet,
+            'shift_id' => $shift->id,
             'clock_in_at' => $now,
             'clock_in_lat' => $this->lat,
             'clock_in_lng' => $this->lng,
             'clock_in_accuracy' => $this->accuracy,
             'clock_in_photo_path' => $photoPath,
-            'late_minutes' => $user->lateMinutesFor($now),
+            'late_minutes' => $shift->lateMinutesFor($now),
         ]);
 
         $this->photo = '';
+        $this->shiftId = null;
         $this->resultKind = 'success';
-        $this->resultMessage = "Absen masuk tercatat {$now->format('H:i')}. Selamat bekerja!";
+        $this->resultMessage = sprintf(
+            'Absen masuk shift %s tercatat %s. Selamat bekerja!',
+            $shift->nama,
+            $now->format('H:i'),
+        );
     }
 }; ?>
 
@@ -201,6 +260,24 @@ new class extends Component
         .absen-retake{position:absolute;right:10px;bottom:10px;padding:8px 15px;border:0;border-radius:99px;
             background:rgba(45,27,61,.8);color:#fff;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer}
         .absen-camnote{margin:8px 0 0;font-size:11px;color:var(--muted);text-align:center}
+        .absen-field{margin-bottom:16px}
+        .absen-label{display:flex;align-items:center;gap:7px;margin-bottom:8px;
+            font-size:13px;font-weight:700;color:var(--muted)}
+        .absen-shiftpick{display:flex;gap:10px}
+        .absen-pick{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;
+            padding:13px 10px;border:2px solid var(--line);border-radius:12px;background:#FFFCFD;
+            color:var(--ink);font-family:inherit;cursor:pointer}
+        .absen-pick b{font-size:16px;font-weight:800}
+        .absen-pick span{font-size:12px;color:var(--muted)}
+        .absen-pick.on{border-color:var(--pink);background:#FFF0F6}
+        .absen-pick.on b, .absen-pick.on span{color:var(--pink)}
+        .absen-textarea{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:12px;
+            background:#FFFCFD;color:var(--ink);font-family:inherit;font-size:14px;resize:vertical}
+        .absen-textarea:focus{outline:0;border-color:var(--pink)}
+        .absen-notecell{padding-top:0 !important;font-size:12px;color:var(--muted);
+            white-space:normal;line-height:1.5}
+        .absen-notecell .ic{vertical-align:-3px;margin-right:5px}
+        .absen-table small{display:block;font-size:11px;font-weight:600}
         .absen-nowrap{white-space:nowrap}
         .absen-busy{text-align:center;font-size:13px;color:var(--muted);padding:14px}
         .absen-stats{display:flex;gap:9px;margin-bottom:18px}
@@ -208,6 +285,7 @@ new class extends Component
             border:1px solid var(--line);text-align:center}
         .absen-stat b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
         .absen-stat span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-weight:700}
+        .absen-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
         .absen-table{width:100%;border-collapse:collapse;font-size:13px}
         .absen-table th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);
             font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700}
@@ -228,7 +306,8 @@ new class extends Component
         .absen-h2 .ic{color:var(--pink)}
         .absen-geo .ic{color:inherit}
         .absen-alert{display:flex;align-items:flex-start;gap:9px}
-        .absen-photolink{display:inline-flex;align-items:center;gap:4px;text-decoration:none}
+        .absen-photolink{display:inline-flex;align-items:center;gap:4px;text-decoration:none;
+            padding:3px}
     </style>
 
     @include('attendance.partials.icons')
@@ -243,8 +322,8 @@ new class extends Component
         <div class="absen-who">
             <p class="absen-name">{{ auth()->user()->name }}</p>
             <p class="absen-outlet">{{ auth()->user()->outlet ?: 'Outlet belum diatur' }}</p>
-            @if (auth()->user()->shift)
-                <span class="absen-shift">Shift {{ auth()->user()->shift->label() }}</span>
+            @if ($open?->shift)
+                <span class="absen-shift">Shift {{ $open->shift->label() }}</span>
             @endif
         </div>
 
@@ -274,6 +353,43 @@ new class extends Component
             <p class="absen-sub">Masuk sejak <strong>{{ $open->clock_in_at->format('H:i') }}</strong>.</p>
         @endif
 
+        @if ($open)
+            <div class="absen-field">
+                <label class="absen-label" for="absen-catatan">
+                    <svg class="ic ic-sm"><use href="#ic-catatan"/></svg>
+                    Catatan (boleh dikosongkan)
+                </label>
+                <textarea class="absen-textarea" id="absen-catatan" rows="3" maxlength="500"
+                          wire:model="catatan"
+                          placeholder="Misal: AC rusak, lembur bantu event, titip kunci ke Budi"></textarea>
+            </div>
+        @else
+            <div class="absen-field">
+                <span class="absen-label">
+                    <svg class="ic ic-sm"><use href="#ic-jam"/></svg>
+                    Masuk shift apa?
+                </span>
+                @php($pilihan = $this->shifts())
+                @if ($pilihan->isEmpty())
+                    <p class="absen-camnote" style="text-align:left">
+                        Belum ada shift aktif. Hubungi admin dulu.
+                    </p>
+                @else
+                    <div class="absen-shiftpick">
+                        @foreach ($pilihan as $pilih)
+                            <button type="button"
+                                    class="absen-pick {{ $shiftId === $pilih->id ? 'on' : '' }}"
+                                    wire:click="pilihShift({{ $pilih->id }})"
+                                    aria-pressed="{{ $shiftId === $pilih->id ? 'true' : 'false' }}">
+                                <b>{{ $pilih->nama }}</b>
+                                <span>{{ $pilih->jamMasukSingkat() }}</span>
+                            </button>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        @endif
+
         <div class="absen-cam" id="absen-cam">
             @if ($photo === '')
                 <label class="absen-shot" id="absen-shot-label">
@@ -294,12 +410,17 @@ new class extends Component
             @endif
         </div>
 
+        @php($belumPilihShift = ! $open && $shiftId === null)
+
         <button class="absen-btn {{ $open ? 'out' : '' }}"
                 wire:click="submit" wire:loading.attr="disabled"
-                @disabled($photo === '')>
+                @disabled($photo === '' || $belumPilihShift)>
             <span wire:loading.remove wire:target="submit"
                   style="display:inline-flex;align-items:center;justify-content:center;gap:8px">
-                @if ($photo === '')
+                @if ($belumPilihShift)
+                    <svg class="ic"><use href="#ic-jam"/></svg>
+                    Pilih shift dulu
+                @elseif ($photo === '')
                     <svg class="ic"><use href="#ic-kamera"/></svg>
                     Ambil foto dulu
                 @else
@@ -332,6 +453,7 @@ new class extends Component
         @if ($riwayat->isEmpty())
             <p class="absen-empty">Belum ada catatan absen.</p>
         @else
+            <div class="absen-scroll">
             <table class="absen-table">
                 <thead>
                     <tr>
@@ -346,7 +468,10 @@ new class extends Component
                     @foreach ($riwayat as $row)
                         @php($menit = $row->workedMinutes())
                         <tr>
-                            <td>{{ $row->clock_in_at->translatedFormat('d M') }}</td>
+                            <td class="absen-nowrap">
+                                {{ $row->clock_in_at->translatedFormat('d M') }}
+                                <small class="absen-dim">{{ $row->shiftName() }}</small>
+                            </td>
                             <td>
                                 {{ $row->clock_in_at->format('H:i') }}
                                 @if ($row->late_minutes)
@@ -355,27 +480,32 @@ new class extends Component
                             </td>
                             <td>{{ $row->clock_out_at?->format('H:i') ?? '—' }}</td>
                             <td class="absen-nowrap">{{ $menit === null ? '—' : intdiv($menit, 60).'j '.($menit % 60).'m' }}</td>
-                            <td>
-                                @if ($row->hasPhoto('in'))
-                                    <a class="absen-photolink" target="_blank" rel="noopener"
-                                       href="{{ route('attendance.photo', [$row, 'in']) }}">
-                                        <svg class="ic ic-sm"><use href="#ic-foto"/></svg> masuk
-                                    </a>
-                                @endif
-                                @if ($row->hasPhoto('out'))
-                                    <a class="absen-photolink" target="_blank" rel="noopener"
-                                       href="{{ route('attendance.photo', [$row, 'out']) }}">
-                                        <svg class="ic ic-sm"><use href="#ic-foto"/></svg> pulang
-                                    </a>
-                                @endif
+                            <td class="absen-nowrap">
+                                @foreach (['in' => 'masuk', 'out' => 'pulang'] as $which => $label)
+                                    @if ($row->hasPhoto($which))
+                                        <a class="absen-photolink" target="_blank" rel="noopener"
+                                           title="Foto {{ $label }}" aria-label="Foto {{ $label }}"
+                                           href="{{ route('attendance.photo', [$row, $which]) }}">
+                                            <svg class="ic ic-sm"><use href="#ic-{{ $which === 'in' ? 'masuk' : 'pulang' }}"/></svg>
+                                        </a>
+                                    @endif
+                                @endforeach
                                 @if (! $row->hasPhoto('in') && ! $row->hasPhoto('out'))
                                     <span class="absen-dim">&mdash;</span>
                                 @endif
                             </td>
                         </tr>
+                        @if ($row->clock_out_note)
+                            <tr>
+                                <td class="absen-notecell" colspan="5">
+                                    <svg class="ic ic-sm"><use href="#ic-catatan"/></svg>{{ $row->clock_out_note }}
+                                </td>
+                            </tr>
+                        @endif
                     @endforeach
                 </tbody>
             </table>
+            </div>
         @endif
     </div>
 
