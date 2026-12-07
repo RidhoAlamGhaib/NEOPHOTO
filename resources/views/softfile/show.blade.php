@@ -32,22 +32,25 @@
   <link rel="icon" href="{{ asset('favicon.ico') }}"/>
   <link rel="preconnect" href="https://lh3.googleusercontent.com"/>
   <style>
-    :root{--ink:#111113;--muted:#6E6E76;--line:#E7E7EA;--wash:#F4F4F5;--accent:#E8458A}
+    /* Palet merek, sama dengan beranda. Jangan diganti jadi abu-abu. */
+    :root{--pink:#FF6BAE;--pink-dark:#E8458A;--pink-light:#FFD6EC;--pink-bg:#FFF0F7;
+      --mint:#5DD9C4;--mint-light:#C8F5EE;--mint-dark:#38B2A0;--yellow:#FFD166;--yellow-bg:#FFF2D4;
+      --dark:#2D1B3D;--text:#4A3050;--muted:#9B7FAD;--border:#F5D0E8;--wash:#FFF8FB}
     *,*::before,*::after{box-sizing:border-box}
     html{-webkit-text-size-adjust:100%}
-    body{margin:0;background:#fff;color:var(--ink);line-height:1.5;
+    body{margin:0;background:var(--wash);color:var(--text);line-height:1.5;
       font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;font-size:14px}
     a{color:inherit;text-decoration:none}
     button{font:inherit;color:inherit;cursor:pointer}
     img{max-width:100%}
-    h1,h2{margin:0;font-weight:600;letter-spacing:-.01em}
+    h1,h2{margin:0;color:var(--dark);font-weight:700;letter-spacing:-.01em}
     .wrap{width:100%;max-width:1280px;margin:0 auto;padding:0 12px}
     @media (min-width:720px){.wrap{padding:0 24px}}
-    .kecil{font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+    .kecil{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 
     /* Bar atas tipis, nempel di layar */
-    .top{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.94);
-      backdrop-filter:saturate(180%) blur(8px);border-bottom:1px solid var(--line)}
+    .top{position:sticky;top:0;z-index:5;background:rgba(255,248,251,.92);
+      backdrop-filter:saturate(180%) blur(8px);border-bottom:1px solid var(--border)}
     .top .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;height:52px}
     .top img{display:block;width:92px;height:auto}
 
@@ -55,17 +58,18 @@
     .intro{padding:18px 0 14px}
     .intro h1{margin:5px 0 0;font-size:20px}
     .status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:9px 0 0;color:var(--muted);font-size:13px}
-    .status b{color:var(--ink);font-weight:600}
-    .tagi{padding:3px 8px;border-radius:3px;background:var(--wash);color:var(--muted);
-      font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+    .status b{color:var(--text);font-weight:700}
+    .tagi{padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+    .tagi-sisa{background:var(--yellow-bg);color:#8A6512}
+    .tagi-simpan{background:var(--mint-light);color:var(--mint-dark)}
 
     .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-    .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;
-      padding:9px 16px;border:1px solid transparent;border-radius:4px;font-size:14px;font-weight:600}
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;
+      padding:10px 18px;border:1px solid transparent;border-radius:10px;font-size:14px;font-weight:700}
     .btn svg{flex:none;width:16px;height:16px}
-    .btn-ink{background:var(--ink);color:#fff}
-    .btn-accent{background:var(--accent);color:#fff}
-    .btn-line{background:#fff;border-color:var(--line);color:var(--ink)}
+    .btn-plum{background:var(--dark);color:#fff}
+    .btn-pink{background:var(--pink-dark);color:#fff}
+    .btn-line{background:#fff;border-color:var(--border);color:var(--dark)}
     .btn-block{width:100%}
 
     /* Galeri: foto rapat, tanpa bingkai dan tanpa keterangan per foto */
@@ -75,86 +79,88 @@
     .grid{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}
     .grid-main{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
     .grid-video{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
-    .tile{position:relative;margin:0;background:var(--wash);border-radius:3px;overflow:hidden}
+    .tile{position:relative;margin:0;background:var(--pink-bg);border-radius:8px;overflow:hidden}
     .tile .open{display:block;width:100%;padding:0;border:0;background:none}
     .tile .pic{position:relative;aspect-ratio:3/4}
     .grid-main .tile .pic{aspect-ratio:4/5}
     .tile img{display:block;width:100%;height:100%;object-fit:cover}
     .grid-main .tile img{object-fit:contain}
     .tile .play{position:absolute;inset:0;display:grid;place-items:center}
-    .tile .play svg{width:40px;height:40px;padding:12px;border-radius:50%;background:rgba(0,0,0,.5);color:#fff}
-    .tile .tag{position:absolute;left:6px;top:6px;padding:2px 6px;border-radius:3px;
-      background:rgba(17,17,19,.72);color:#fff;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
-    .dl{position:absolute;right:6px;bottom:6px;display:grid;place-items:center;width:28px;height:28px;
-      border-radius:3px;background:rgba(17,17,19,.6);color:#fff}
+    .tile .play svg{width:40px;height:40px;padding:12px;border-radius:50%;background:rgba(45,27,61,.55);color:#fff}
+    .tile .tag{position:absolute;left:7px;top:7px;padding:3px 8px;border-radius:999px;
+      background:var(--pink-dark);color:#fff;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+    .dl{position:absolute;right:7px;bottom:7px;display:grid;place-items:center;width:28px;height:28px;
+      border-radius:8px;background:rgba(45,27,61,.55);color:#fff}
     .dl svg{width:15px;height:15px}
-    .dl:hover{background:rgba(17,17,19,.9)}
+    .dl:hover{background:var(--pink-dark)}
 
     /* Blok teks */
-    .card{margin-top:30px;padding:18px;border:1px solid var(--line);border-radius:4px}
-    .card h2{font-size:15px}
+    .card{margin-top:30px;padding:20px;border:1px solid var(--pink-light);border-radius:14px;background:var(--pink-bg)}
+    .card h2{font-size:16px}
     .card p{margin:6px 0 0;color:var(--muted);font-size:13px}
-    .card ul{margin:12px 0 0;padding:0 0 0 16px;color:var(--muted);font-size:13px}
-    .card li{margin-top:4px}
-    .card .actions{margin-top:15px}
-    .card small{display:block;margin-top:9px;color:var(--muted);font-size:12px}
-    .flash{display:flex;gap:8px;align-items:flex-start;margin-top:14px;padding:10px 12px;
-      border-radius:4px;background:var(--wash);font-size:13px}
+    .card ul{margin:12px 0 0;padding:0 0 0 18px;color:var(--text);font-size:13px}
+    .card li{margin-top:5px}
+    .card li::marker{color:var(--pink)}
+    .card .actions{margin-top:16px}
+    .card small{display:block;margin-top:10px;color:var(--muted);font-size:12px}
+    .flash{display:flex;gap:8px;align-items:flex-start;margin-top:14px;padding:10px 13px;
+      border-radius:10px;background:var(--mint-light);color:var(--mint-dark);font-size:13px;font-weight:600}
     .flash svg{flex:none;width:16px;height:16px;margin-top:2px}
-    .hint{margin-top:20px;color:var(--muted);font-size:12px}
-    .hint b{color:var(--ink);font-weight:600}
-    .state{margin-top:14px;padding:20px;border:1px solid var(--line);border-radius:4px}
+    .hint{margin-top:20px;padding:13px 15px;border-radius:12px;background:#fff;
+      border:1px solid var(--border);color:var(--muted);font-size:12px}
+    .hint b{color:var(--dark);font-weight:700}
+    .state{margin-top:14px;padding:20px;border:1px solid var(--border);border-radius:14px;background:#fff}
     .state p{margin:0;color:var(--muted);font-size:13px}
     .state p+p{margin-top:6px}
-    .spin{width:20px;height:20px;margin-bottom:10px;border:2px solid var(--line);
-      border-top-color:var(--ink);border-radius:50%;animation:spin 1s linear infinite}
+    .spin{width:20px;height:20px;margin-bottom:10px;border:2px solid var(--pink-light);
+      border-top-color:var(--pink-dark);border-radius:50%;animation:spin 1s linear infinite}
     @keyframes spin{to{transform:rotate(360deg)}}
-    .foot{margin-top:36px;padding:16px 0 28px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+    .foot{margin-top:36px;padding:16px 0 28px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
     .foot nav{display:flex;gap:16px;margin-bottom:6px}
+    .foot a{color:var(--pink-dark);font-weight:700}
 
     /* Pratinjau foto */
     dialog{padding:0;border:0}
-    dialog::backdrop{background:#000}
+    dialog::backdrop{background:rgba(26,14,34,.94)}
     .lb{width:100vw;max-width:100vw;height:100%;max-height:100%;margin:0;background:transparent;color:#fff}
     .lb[open]{display:flex;flex-direction:column}
-    .lb-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;font-size:13px}
-    .lb-x{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:4px;background:rgba(255,255,255,.14);color:#fff}
+    .lb-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;font-size:13px;font-weight:600}
+    .lb-x{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:10px;background:rgba(255,255,255,.16);color:#fff}
     .lb-x svg{width:17px;height:17px}
     .lb-stage{position:relative;flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:0 10px}
-    .lb-stage img{max-width:100%;max-height:100%;object-fit:contain}
-    .lb-stage iframe{width:100%;max-width:860px;height:min(72vh,580px);border:0;background:#000}
+    .lb-stage img{max-width:100%;max-height:100%;border-radius:8px;object-fit:contain}
+    .lb-stage iframe{width:100%;max-width:860px;height:min(72vh,580px);border:0;border-radius:8px;background:#000}
     .lb-nav{position:absolute;top:50%;display:grid;place-items:center;width:38px;height:38px;border:0;
-      border-radius:4px;background:rgba(255,255,255,.14);color:#fff;transform:translateY(-50%)}
+      border-radius:10px;background:rgba(255,255,255,.16);color:#fff;transform:translateY(-50%)}
     .lb-nav svg{width:19px;height:19px}
     .lb-prev{left:8px}.lb-next{right:8px}
     .lb-bottom{display:flex;justify-content:center;padding:14px 14px calc(14px + env(safe-area-inset-bottom))}
-    .lb .btn-ink{background:#fff;color:#111113}
 
     /* Form member */
-    .sheet{width:100%;max-width:400px;max-height:92vh;margin:auto auto 0;border-radius:6px 6px 0 0;background:#fff;color:var(--ink)}
-    @media (min-width:600px){.sheet{margin:auto;border-radius:6px}}
-    .sheet::backdrop{background:rgba(17,17,19,.6)}
-    .sheet-in{padding:18px 18px calc(18px + env(safe-area-inset-bottom))}
+    .sheet{width:100%;max-width:400px;max-height:92vh;margin:auto auto 0;border-radius:18px 18px 0 0;background:#fff;color:var(--text)}
+    @media (min-width:600px){.sheet{margin:auto;border-radius:18px}}
+    .sheet::backdrop{background:rgba(45,27,61,.55)}
+    .sheet-in{padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
     .sheet-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:4px}
-    .sheet h2{font-size:16px}
-    .sheet .x{display:grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:4px;background:var(--wash);color:var(--muted)}
+    .sheet h2{font-size:17px}
+    .sheet .x{display:grid;place-items:center;flex:none;width:32px;height:32px;border:0;border-radius:50%;background:var(--pink-bg);color:var(--pink-dark)}
     .sheet .x svg{width:15px;height:15px}
     .sheet .sub{margin:0 0 14px;color:var(--muted);font-size:13px}
-    .tabs{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-bottom:14px;border-bottom:1px solid var(--line)}
-    .tabs button{padding:9px;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font-size:13px;font-weight:600}
-    .tabs button[aria-selected="true"]{border-bottom-color:var(--ink);color:var(--ink)}
+    .tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:14px;padding:4px;border-radius:999px;background:var(--pink-bg)}
+    .tabs button{padding:9px;border:0;border-radius:999px;background:transparent;color:var(--muted);font-size:13px;font-weight:700}
+    .tabs button[aria-selected="true"]{background:#fff;color:var(--pink-dark)}
     .field{margin-bottom:10px}
-    .field label{display:block;margin-bottom:4px;font-size:12px;font-weight:600;color:var(--muted)}
-    .field input{width:100%;min-height:42px;padding:10px 12px;border:1px solid var(--line);
-      border-radius:4px;background:#fff;color:var(--ink);font:inherit;font-size:16px;outline:none}
-    .field input:focus{border-color:var(--ink)}
+    .field label{display:block;margin-bottom:4px;font-size:12px;font-weight:700;color:var(--dark)}
+    .field input{width:100%;min-height:44px;padding:11px 13px;border:1px solid var(--border);
+      border-radius:12px;background:#fff;color:var(--dark);font:inherit;font-size:16px;outline:none}
+    .field input:focus{border-color:var(--pink)}
     .field .err{margin-top:4px;color:#C32F5B;font-size:12px}
-    .alert{margin-bottom:10px;padding:9px 11px;border-radius:4px;font-size:12px}
+    .alert{margin-bottom:10px;padding:9px 12px;border-radius:10px;font-size:12px}
     .alert-bad{background:#FDECF1;color:#B0244F}
-    .alert-info{background:var(--wash);color:var(--ink)}
-    .prefill{margin:0 0 12px;padding:9px 11px;border-radius:4px;background:var(--wash);color:var(--muted);font-size:12px}
-    .linkish{border:0;background:none;color:var(--ink);font-weight:600;text-decoration:underline;padding:0}
-    .fine{margin:9px 0 0;color:var(--muted);font-size:12px;text-align:center}
+    .alert-info{background:var(--mint-light);color:var(--mint-dark)}
+    .prefill{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--pink-bg);color:var(--muted);font-size:12px}
+    .linkish{border:0;background:none;color:var(--pink-dark);font-weight:700;text-decoration:underline;padding:0}
+    .fine{margin:10px 0 0;color:var(--muted);font-size:12px;text-align:center}
     @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
   </style>
 </head>
@@ -188,18 +194,18 @@
       <h1>Foto kamu</h1>
       <p class="status">
         @if ($held)
-          <span class="tagi">Member</span>
+          <span class="tagi tagi-simpan">Member</span>
           <span>Tersimpan sampai <b>{{ $tanggal($end) }}</b></span>
           <span>lewat akun{{ $row->member ? ' '.$row->member->name : ' member' }}</span>
         @else
-          <span class="tagi">Gratis {{ $days }} hari</span>
+          <span class="tagi tagi-sisa">Gratis {{ $days }} hari</span>
           <span>Dihapus <b>{{ $tanggalJam($end) }}</b></span>
           <span data-end="{{ $end->toIso8601String() }}"></span>
         @endif
       </p>
 
       <div class="actions">
-        <a class="btn btn-ink" href="{{ $driveUrl }}" target="_blank" rel="noopener">
+        <a class="btn btn-pink" href="{{ $driveUrl }}" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
           Download semua{{ $hasFiles ? ' ('.count($all).' file)' : '' }}
         </a>
@@ -280,11 +286,11 @@
         @if ($member && $state === 'ready')
           <form method="POST" action="{{ route('softfile.keep', $code) }}" class="actions">
             @csrf
-            <button class="btn btn-ink btn-block" type="submit">Simpan {{ $holdLabel }} ke akun {{ \Illuminate\Support\Str::of($member->name)->words(2, '') }}</button>
+            <button class="btn btn-pink btn-block" type="submit">Simpan {{ $holdLabel }} ke akun {{ \Illuminate\Support\Str::of($member->name)->words(2, '') }}</button>
           </form>
         @elseif (! $member)
           <div class="actions">
-            <button class="btn btn-accent" type="button" data-sheet="register">Daftar member</button>
+            <button class="btn btn-pink" type="button" data-sheet="register">Daftar member</button>
             <button class="btn btn-line" type="button" data-sheet="login">Sudah member? Masuk</button>
           </div>
           @if ($state === 'ready')
@@ -311,7 +317,7 @@
       <button class="lb-nav lb-prev" type="button" data-step="-1" aria-label="Sebelumnya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
       <button class="lb-nav lb-next" type="button" data-step="1" aria-label="Berikutnya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
-    <div class="lb-bottom"><a class="btn btn-ink" id="lb-dl" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> Download</a></div>
+    <div class="lb-bottom"><a class="btn btn-pink" id="lb-dl" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> Download</a></div>
   </dialog>
   <script type="application/json" id="lb-data">@json($lbData)</script>
 @endif
@@ -360,7 +366,11 @@
             <input id="r-pass" name="password" type="password" minlength="8" autocomplete="new-password" required>
             @error('password', 'membershipRegistration')<div class="err">{{ $message }}</div>@enderror
           </div>
-          <button class="btn btn-accent btn-block" type="submit">Daftar &amp; kirim kode</button>
+          <div class="field">
+            <label for="r-pass2">Ulangi password</label>
+            <input id="r-pass2" name="password_confirmation" type="password" minlength="8" autocomplete="new-password" required>
+          </div>
+          <button class="btn btn-pink btn-block" type="submit">Daftar &amp; kirim kode</button>
           <p class="fine">Kode 6 digit dikirim ke email. Kalau belum masuk, cek folder Spam dan tab Promosi di Gmail.</p>
         </form>
       </section>
@@ -380,7 +390,7 @@
             <label for="l-pass">Password</label>
             <input id="l-pass" name="password" type="password" autocomplete="current-password" required>
           </div>
-          <button class="btn btn-ink btn-block" type="submit">Masuk @if ($state === 'ready')&amp; simpan sesi @endif</button>
+          <button class="btn btn-plum btn-block" type="submit">Masuk @if ($state === 'ready')&amp; simpan sesi @endif</button>
         </form>
       </section>
 
@@ -398,7 +408,7 @@
             <input id="v-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required style="letter-spacing:.35em;text-align:center;font-size:20px">
             @error('code', 'membershipVerification')<div class="err">{{ $message }}</div>@enderror
           </div>
-          <button class="btn btn-ink btn-block" type="submit">Verifikasi @if ($state === 'ready')&amp; simpan sesi @endif</button>
+          <button class="btn btn-plum btn-block" type="submit">Verifikasi @if ($state === 'ready')&amp; simpan sesi @endif</button>
         </form>
         <form method="POST" action="{{ route('membership.resend-verification') }}" style="margin-top:10px;text-align:center">
           @csrf

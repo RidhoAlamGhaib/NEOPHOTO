@@ -14,6 +14,14 @@ Glob: `app/Http/Controllers/CustomerMembershipController.php`, `app/Notification
 - Pelanggan yang sudah masuk tidak boleh melihat kontak pesanan orang lain:
   isian awal hanya dikirim ke tamu.
 
+## Form daftar harus lengkap
+
+`passwordRules()` memakai `confirmed`, jadi setiap form daftar wajib punya
+`password_confirmation`. Tanpa itu pendaftaran selalu gagal dengan pesan
+password tidak cocok, dan tidak ada test yang menangkapnya kecuali ada yang
+menjalankan daftar sampai verifikasi selesai. Lihat test "a guest can register
+from the soft file page".
+
 ## Selalu sebut folder spam
 
 Setiap pesan yang bilang kode sudah dikirim harus menyebut folder **Spam** dan
