@@ -76,19 +76,37 @@ DEALLOCATE PREPARE pernyataan;
 
 -- ── 3. Beri shift untuk absen yang sudah tercatat ───────────────────────────
 -- Absen lama diarahkan ke shift yang jam masuknya paling dekat dengan
--- shift_start karyawannya. Kalau kolom shift_start sudah tidak ada, MariaDB
--- menolak baris ini dengan "Unknown column" — itu berarti langkahnya sudah
--- pernah jalan, lewati saja.
+-- shift_start karyawannya.
+--
+-- Kolom shift_start dibuang di langkah 4, jadi pada jalan kedua kolom itu
+-- sudah tidak ada dan UPDATE-nya akan error "Unknown column". Karena itu
+-- keberadaan kolomnya dicek dulu: kalau sudah hilang, blok ini tidak
+-- melakukan apa-apa dan tidak memunculkan error.
 
-UPDATE `attendances` AS `a`
-JOIN `users` AS `u` ON `u`.`id` = `a`.`user_id`
-SET `a`.`shift_id` = (
-  SELECT `s`.`id` FROM `shifts` AS `s`
-  ORDER BY ABS(TIME_TO_SEC(`s`.`jam_masuk`) - TIME_TO_SEC(`u`.`shift_start`))
-  LIMIT 1
-)
-WHERE `u`.`shift_start` IS NOT NULL
-  AND `a`.`shift_id` IS NULL;
+SET @ada_shift_start := (
+  SELECT COUNT(*)
+    FROM `information_schema`.`COLUMNS`
+   WHERE `TABLE_SCHEMA` = DATABASE()
+     AND `TABLE_NAME`   = 'users'
+     AND `COLUMN_NAME`  = 'shift_start'
+);
+
+SET @pindah_jadwal := IF(@ada_shift_start = 1,
+  'UPDATE `attendances` AS `a`
+     JOIN `users` AS `u` ON `u`.`id` = `a`.`user_id`
+      SET `a`.`shift_id` = (
+            SELECT `s`.`id` FROM `shifts` AS `s`
+             ORDER BY ABS(TIME_TO_SEC(`s`.`jam_masuk`) - TIME_TO_SEC(`u`.`shift_start`))
+             LIMIT 1
+          )
+    WHERE `u`.`shift_start` IS NOT NULL
+      AND `a`.`shift_id` IS NULL',
+  'DO 0'
+);
+
+PREPARE pernyataan FROM @pindah_jadwal;
+EXECUTE pernyataan;
+DEALLOCATE PREPARE pernyataan;
 
 -- Sisanya diarahkan ke shift yang paling dekat dengan jam masuk aslinya.
 UPDATE `attendances` AS `a`
