@@ -4,10 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
-    <title>Absensi Karyawan — NEO PHOTO</title>
+    <title>Absen – Neo Photo</title>
+    <style>body{margin:0;background:#FFF6FA}</style>
     @livewireStyles
 </head>
-<body style="margin:0">
+<body>
     @livewire('attendance.⚡absen')
     @livewireScripts
 </body>

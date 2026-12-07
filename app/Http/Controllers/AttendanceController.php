@@ -64,7 +64,7 @@ class AttendanceController extends Controller
             : Carbon::now()->endOfDay();
 
         $query = Attendance::query()
-            ->with('user:id,name,outlet')
+            ->with('user:id,name,outlet,shift_id', 'user.shift:id,nama,jam_masuk')
             ->whereBetween('clock_in_at', [$from, $to])
             ->orderBy('clock_in_at');
 
@@ -83,7 +83,7 @@ class AttendanceController extends Controller
             fwrite($handle, "\xEF\xBB\xBF");
 
             fputcsv($handle, [
-                'Tanggal', 'Nama', 'Outlet',
+                'Tanggal', 'Nama', 'Outlet', 'Shift',
                 'Jam Masuk', 'Jam Pulang', 'Lama Kerja (jam)', 'Telat (menit)',
                 'Lat Masuk', 'Lng Masuk', 'Akurasi Masuk (m)', 'Peta Masuk', 'Foto Masuk',
                 'Lat Pulang', 'Lng Pulang', 'Akurasi Pulang (m)', 'Peta Pulang', 'Foto Pulang',
@@ -97,6 +97,7 @@ class AttendanceController extends Controller
                         $row->clock_in_at->format('Y-m-d'),
                         $row->user->name ?? '—',
                         $row->outlet ?? '—',
+                        $row->user?->shift?->label() ?? '—',
                         $row->clock_in_at->format('H:i:s'),
                         $row->clock_out_at?->format('H:i:s') ?? 'belum absen pulang',
                         $worked === null ? '' : number_format($worked / 60, 2, '.', ''),

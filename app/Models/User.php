@@ -3,7 +3,9 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -45,7 +47,6 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
-            'late_tolerance_minutes' => 'integer',
             'is_active' => 'boolean',
         ];
     }
@@ -79,11 +80,22 @@ class User extends Authenticatable
     }
 
     /**
+     * Shift kerja karyawan. Null berarti jam masuknya belum diatur, dan absen
+     * masuknya tidak dihitung telat.
+     *
+     * @return BelongsTo<Shift, $this>
+     */
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
+    }
+
+    /**
      * Sesi kerja yang belum ditutup dan masih masuk akal ditutup sekarang.
      * Batas 16 jam supaya karyawan yang lupa absen pulang kemarin tidak membuat
      * absen masuk hari ini malah tercatat sebagai absen pulang kemarin.
      */
-    public function openAttendance(?Carbon $now = null): ?Attendance
+    public function openAttendance(?CarbonInterface $now = null): ?Attendance
     {
         $now ??= Carbon::now();
 
@@ -95,23 +107,11 @@ class User extends Authenticatable
     }
 
     /**
-     * Menit keterlambatan terhadap shift_start, nol kalau masih dalam toleransi.
-     * Null kalau jam masuknya memang belum diatur.
+     * Menit keterlambatan terhadap jam masuk shift-nya, nol kalau masih dalam
+     * toleransi. Null kalau karyawannya belum dikasih shift.
      */
-    public function lateMinutesFor(Carbon $clockInAt): ?int
+    public function lateMinutesFor(CarbonInterface $clockInAt): ?int
     {
-        if (empty($this->shift_start)) {
-            return null;
-        }
-
-        [$hour, $minute] = array_map('intval', explode(':', (string) $this->shift_start));
-
-        $expected = $clockInAt->copy()
-            ->setTime($hour, $minute)
-            ->addMinutes((int) $this->late_tolerance_minutes);
-
-        return $clockInAt->lessThanOrEqualTo($expected)
-            ? 0
-            : (int) $expected->diffInMinutes($clockInAt);
+        return $this->shift?->lateMinutesFor($clockInAt);
     }
 }
