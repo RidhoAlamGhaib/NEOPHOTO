@@ -28,21 +28,51 @@ class MemberController extends Controller
         return view('members.edit-profile', compact('membership', 'profilePicture'));
     }
 
+    /**
+     * Foto profil member sebagai data URI.
+     *
+     * Member yang belum pernah mengunggah foto mendapat avatar inisial yang
+     * dibuat di sini. Sebelumnya halaman ini menunjuk ke berkas bawaan
+     * members/profile-pictures/default.jpg yang tidak pernah ada di server,
+     * jadi /members menjawab 404 untuk hampir semua member.
+     */
     private function profilePictureDataUri(CustomerMembership $membership): string
     {
-        $path = $membership->profile_picture_path ?? 'members/profile-pictures/default.jpg';
+        $path = $membership->profile_picture_path;
         $disk = Storage::disk('local');
-        abort_unless($disk->exists($path), 404);
-        $mimeType = $disk->mimeType($path);
-        abort_unless(is_string($mimeType), 404);
 
-        $profilePicture = sprintf(
-            'data:%s;base64,%s',
-            $mimeType,
-            base64_encode($disk->get($path)),
-        );
+        if (is_string($path) && $path !== '' && $disk->exists($path)) {
+            $mimeType = $disk->mimeType($path);
 
-        return $profilePicture;
+            if (is_string($mimeType)) {
+                return sprintf('data:%s;base64,%s', $mimeType, base64_encode($disk->get($path)));
+            }
+        }
+
+        return $this->initialsAvatar($membership->name);
+    }
+
+    /**
+     * Avatar cadangan: sampai dua huruf awal nama di atas warna merek.
+     */
+    private function initialsAvatar(?string $name): string
+    {
+        $initials = Str::of((string) $name)
+            ->trim()
+            ->explode(' ')
+            ->filter()
+            ->take(2)
+            ->map(fn (string $word): string => Str::upper(Str::substr($word, 0, 1)))
+            ->implode('');
+
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160">'
+            .'<rect width="160" height="160" fill="#FFD6EC"/>'
+            .'<text x="80" y="80" font-family="system-ui, sans-serif" font-size="62" font-weight="700"'
+            .' fill="#E8458A" text-anchor="middle" dominant-baseline="central">'
+            .htmlspecialchars($initials === '' ? '?' : $initials, ENT_QUOTES | ENT_XML1)
+            .'</text></svg>';
+
+        return 'data:image/svg+xml;base64,'.base64_encode($svg);
     }
 
     public function index(Request $request, MembershipJourney $journeyService): View

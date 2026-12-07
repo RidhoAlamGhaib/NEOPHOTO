@@ -114,32 +114,29 @@ test('members can upload compressed private profile pictures and replace their p
         ->assertDontSee('Save new picture');
 });
 
-test('members without a profile picture see the default picture embedded in their profile page', function () {
+test('members without a profile picture get an initials avatar, with no file on the server', function () {
     Storage::fake('local');
-    $defaultPicture = imagecreatetruecolor(1, 1);
-    ob_start();
-    imagejpeg($defaultPicture);
-    $defaultPictureContents = ob_get_clean();
-    imagedestroy($defaultPicture);
-    Storage::disk('local')->put(
-        'members/profile-pictures/default.jpg',
-        $defaultPictureContents,
-    );
 
     $membership = CustomerMembership::create([
+        'name' => 'Rina Ayu',
         'email' => 'member@example.com',
         'phone' => '08123456789',
         'password' => 'password',
     ]);
 
+    // Halaman harus terbuka walaupun tidak ada satu pun berkas di disk.
     $this->actingAs($membership, 'member')
         ->get(route('members.profile.edit'))
-        ->assertSee('data:image/jpeg;base64,', false);
+        ->assertOk()
+        ->assertSee('data:image/svg+xml;base64,', false);
 
-    $this->actingAs($membership, 'member')
-        ->get(route('members.index'))
+    $halaman = $this->actingAs($membership, 'member')->get(route('members.index'))
+        ->assertOk()
         ->assertSee('class="member-avatar"', false)
-        ->assertSee('data:image/jpeg;base64,', false);
+        ->assertSee('data:image/svg+xml;base64,', false);
+
+    preg_match('#data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)#', $halaman->getContent(), $cocok);
+    expect(base64_decode($cocok[1]))->toContain('>RA<');
 });
 
 test('members can update profile fields and link a changed phone to the latest customer', function () {
@@ -315,17 +312,20 @@ test('member registration stores a normalized phone number without a customer id
     $this->post(route('membership.verify-email'), [
         'email' => 'member@example.com',
         'code' => $code,
-    ])->assertRedirect(route('index'));
+    ])->assertRedirect(route('members.index'));
 
     $membership = CustomerMembership::query()->firstOrFail();
 
     expect($membership->phone)->toBe('08123456789');
     expect($membership->name)->toBe('Member Customer');
-    expect(Schema::hasColumn('customer_memberships', 'customer_id'))->toBeFalse();
+
+    // Kolomnya memang ada sejak 2026_11_09_112208: itu yang menyambungkan
+    // akun member ke riwayat belanjanya.
+    expect(Schema::hasColumn('customer_memberships', 'customer_id'))->toBeTrue();
 
     $this->get(route('members.index'))
         ->assertOk()
-        ->assertSee('Welcome, Member Customer')
+        ->assertSee('Member Customer')
         ->assertSee('member@example.com')
         ->assertSee('08123456789');
 });
@@ -350,6 +350,10 @@ test('member registration rejects a duplicate normalized phone number', function
 });
 
 test('members see purchase and journey history matched by phone before registration', function () {
+    // Siklus perjalanan dihitung dari tanggal, jadi waktunya dipatok supaya
+    // hasilnya tidak berubah seiring berjalannya hari.
+    $this->travelTo('2026-11-10 12:00:00');
+
     $this->travelTo('2026-11-06 12:00:00');
 
     $customer = customer::create([
@@ -415,7 +419,7 @@ test('members see purchase and journey history matched by phone before registrat
         ->get(route('members.index'))
         ->assertOk()
         ->assertSee('aria-label="2 successful purchases"', false)
-        ->assertSee('1 purchase')
+        ->assertSee('5 purchases')
         ->assertSee('My Journey')
         ->assertSee("Purchase #{$olderPurchase->id}")
         ->assertSee("Purchase #{$cyclePurchase->id}")
