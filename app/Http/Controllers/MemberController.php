@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\customer;
 use App\Models\CustomerMembership;
 use App\Models\Order;
+use App\Models\SoftfileSession;
 use App\Services\MemberProfilePictureService;
 use App\Services\MembershipJourney;
 use Illuminate\Http\RedirectResponse;
@@ -61,7 +62,15 @@ class MemberController extends Controller
         $journey = $journeyService->forCustomerId($membership->customer_id, $membership->created_at);
         $profilePicture = $this->profilePictureDataUri($membership);
 
-        return view('members.index', compact('journey', 'membership', 'profilePicture', 'purchases'));
+        $softfiles = SoftfileSession::query()
+            ->where('member_id', $membership->id)
+            ->whereNull('deleted_at')
+            ->where('held_until', '>', now())
+            ->orderByDesc('expires_at')
+            ->limit(50)
+            ->get();
+
+        return view('members.index', compact('journey', 'membership', 'profilePicture', 'purchases', 'softfiles'));
     }
 
     public function updateProfile(Request $request): RedirectResponse

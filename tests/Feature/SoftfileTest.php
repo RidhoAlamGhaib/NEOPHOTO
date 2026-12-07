@@ -1,0 +1,161 @@
+<?php
+
+use App\Models\CustomerMembership;
+use App\Models\SoftfileSession;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+
+beforeEach(function () {
+    config([
+        'services.booth.key' => 'test-key',
+        'services.softfile.api_key' => 'drive-key',
+        'services.softfile.days' => 3,
+        'services.softfile.hold_days' => 90,
+    ]);
+});
+
+function softfileRegister(array $data = []): Illuminate\Testing\TestResponse
+{
+    return test()->withHeaders(['X-Api-Key' => 'test-key'])->postJson('/booth/softfile', array_merge([
+        'code' => 'Ab3dE5gH', 'folder_id' => 'FOLDER_abcdefghij123', 'session_id' => 'NEO-20261207_101010-ab12',
+        'booth_name' => 'NEO-BM-01', 'outlet' => 'Blok M',
+    ], $data));
+}
+
+function fakeDrive(): void
+{
+    Http::fake([
+        'www.googleapis.com/*' => function ($request) {
+            $q = (string) ($request->data()['q'] ?? '');
+
+            return str_contains($q, "'SUB_individual_000'")
+                ? Http::response(['files' => [
+                    ['id' => 'IMG_ind_02_xxxxxxx', 'name' => 'foto_02.jpg', 'mimeType' => 'image/jpeg'],
+                    ['id' => 'IMG_ind_01_xxxxxxx', 'name' => 'foto_01_dipilih-1.jpg', 'mimeType' => 'image/jpeg'],
+                ]])
+                : Http::response(['files' => [
+                    ['id' => 'IMG_strip_xxxxxxxx', 'name' => 'foto.png', 'mimeType' => 'image/png'],
+                    ['id' => 'VID_bts_xxxxxxxxxx', 'name' => 'behind-the-scene.mp4', 'mimeType' => 'video/mp4'],
+                    ['id' => 'TXT_thanks_xxxxxxx', 'name' => 'thank_you.png', 'mimeType' => 'image/png'],
+                    ['id' => 'SUB_individual_000', 'name' => 'foto-individu', 'mimeType' => 'application/vnd.google-apps.folder'],
+                ]]);
+        },
+    ]);
+}
+
+function member(): CustomerMembership
+{
+    return CustomerMembership::create([
+        'name' => 'Rina Ayu', 'email' => 'rina@example.com', 'phone' => '08123456789',
+        'password' => Hash::make('rahasia123'), 'email_verified_at' => now(),
+    ]);
+}
+
+test('the booth registers a session folder and gets the page link', function () {
+    $this->postJson('/booth/softfile', ['code' => 'Ab3dE5gH'])->assertUnauthorized();
+
+    softfileRegister()->assertOk()->assertJson(['ok' => true, 'code' => 'Ab3dE5gH', 'duplicate' => false])
+        ->assertJsonPath('url', route('softfile.show', 'Ab3dE5gH'));
+    softfileRegister()->assertOk()->assertJson(['duplicate' => true]);
+    softfileRegister(['folder_id' => 'OTHER_folder_99999'])->assertStatus(409);
+    softfileRegister(['code' => 'bad!'])->assertUnprocessable();
+
+    $row = SoftfileSession::firstOrFail();
+    expect($row->machine)->toBe('NEO-BM-01')
+        ->and($row->expires_at->diffInHours(now()->addDays(3), true))->toBeLessThan(1);
+});
+
+test('a late registration counts the free days from the session itself', function () {
+    softfileRegister(['created_ts' => now()->subDays(2)->getTimestamp()])->assertOk();
+
+    expect(SoftfileSession::firstOrFail()->expires_at->diffInHours(now()->addDay(), true))->toBeLessThan(1);
+});
+
+test('the page shows the photos, videos and the time left', function () {
+    fakeDrive();
+    softfileRegister();
+
+    $this->get('/s/Ab3dE5gH')->assertOk()
+        ->assertSee('Fotomu udah')
+        ->assertSee('Dihapus otomatis dalam')
+        ->assertSeeInOrder(['Foto cetak', 'Video', 'Behind the scene', 'Foto individu', 'Foto 1', 'Dipilih', 'Foto 2'])
+        ->assertSee('lh3.googleusercontent.com/d/IMG_strip_xxxxxxxx', false)
+        ->assertSee('drive.usercontent.google.com/download?id=VID_bts_xxxxxxxxxx', false)
+        ->assertDontSee('TXT_thanks_xxxxxxx')
+        ->assertSee('Simpan sesi ini sampai')
+        ->assertSee('3 bulan')
+        ->assertSee('Daftar member pakai email');
+});
+
+test('an unknown code waits for the booth, an old one says it is removed', function () {
+    $this->get('/s/Zz9Yy8Xx')->assertNotFound()->assertSee('disiapkan');
+
+    softfileRegister();
+    $this->travel(4)->days();
+    $this->get('/s/Ab3dE5gH')->assertOk()->assertSee('sudah dihapus')->assertDontSee('Dihapus otomatis dalam');
+});
+
+test('a logged in member keeps the session for three months', function () {
+    fakeDrive();
+    softfileRegister();
+    $member = member();
+
+    $this->actingAs($member, 'member')->get('/s/Ab3dE5gH')->assertOk()->assertSee('Simpan 3 bulan ke akun Rina Ayu');
+    $this->actingAs($member, 'member')->post('/s/Ab3dE5gH/simpan')->assertRedirect('/s/Ab3dE5gH');
+
+    $row = SoftfileSession::firstOrFail();
+    expect($row->member_id)->toBe($member->id)
+        ->and($row->held_until->diffInHours(now()->addDays(90), true))->toBeLessThan(1);
+
+    $this->travel(10)->days();
+    $this->actingAs($member, 'member')->get('/s/Ab3dE5gH')->assertOk()
+        ->assertSee('Tersimpan sampai')->assertDontSee('Dihapus otomatis dalam');
+    Storage::fake('local')->put('members/profile-pictures/default.jpg', UploadedFile::fake()->image('d.jpg')->getContent());
+    $this->actingAs($member, 'member')->get(route('members.index'))->assertOk()->assertSee('Foto tersimpan');
+});
+
+test('a guest who logs in from the page comes back and the session is kept', function () {
+    fakeDrive();
+    softfileRegister();
+    member();
+
+    $this->get('/s/Ab3dE5gH')->assertOk();
+    $this->post(route('membership.login'), ['email' => '0812-3456-789', 'password' => 'rahasia123', 'return_to' => '/s/Ab3dE5gH'])
+        ->assertRedirect('/s/Ab3dE5gH');
+    $this->get('/s/Ab3dE5gH')->assertOk()->assertSee('Tersimpan sampai');
+
+    expect(SoftfileSession::firstOrFail()->held_until)->not->toBeNull();
+});
+
+test('return_to only accepts the soft file page', function () {
+    member();
+
+    $this->post(route('membership.login'), ['email' => 'rina@example.com', 'password' => 'rahasia123', 'return_to' => 'https://evil.example/s/Ab3dE5gH'])
+        ->assertRedirect(route('index'));
+    Auth::guard('member')->logout();
+});
+
+test('the booth gets the due folders and never a held one', function () {
+    softfileRegister();
+    softfileRegister(['code' => 'Held1234', 'folder_id' => 'FOLDER_held_000000']);
+    softfileRegister(['code' => 'Other123', 'folder_id' => 'FOLDER_other_00000', 'booth_name' => 'NEO-G-02']);
+    SoftfileSession::where('code', 'Held1234')->update(['held_until' => now()->addDays(90)]);
+
+    $due = fn (array $deleted = []) => $this->withHeaders(['X-Api-Key' => 'test-key'])
+        ->postJson('/booth/softfile/due', ['booth_name' => 'NEO-BM-01', 'deleted' => $deleted]);
+
+    $due()->assertOk()->assertJson(['due' => [], 'held' => ['FOLDER_held_000000']]);
+
+    $this->travel(4)->days();
+    $due()->assertOk()->assertJson(['due' => ['FOLDER_abcdefghij123']]);   // the other booth's: its own job
+
+    $this->travel(3)->days();
+    $due()->assertJsonCount(2, 'due');                                        // left for 2+ days: anyone
+
+    $due(['FOLDER_abcdefghij123', 'FOLDER_held_000000'])->assertOk()->assertJson(['due' => ['FOLDER_other_00000']]);
+    expect(SoftfileSession::where('code', 'Ab3dE5gH')->value('deleted_at'))->not->toBeNull()
+        ->and(SoftfileSession::where('code', 'Held1234')->value('deleted_at'))->toBeNull();
+});

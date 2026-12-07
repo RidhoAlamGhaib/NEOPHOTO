@@ -317,6 +317,7 @@ class BoothController extends Controller
             'order_ids' => self::str($in, 'order_ids', 255),
             'promo_code' => self::str($in, 'promo_code', 11), 'amount_discount' => self::int($in, 'amount_discount'),
             'folder_url' => self::str($in, 'folder_url', 255),
+            'payment_provider' => self::str($in, 'payment_provider', 40),
         ];
 
         $existing = DB::table('orders')->where('order-UC', $sid)->first();

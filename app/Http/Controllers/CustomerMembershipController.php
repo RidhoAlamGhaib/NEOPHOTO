@@ -57,7 +57,7 @@ class CustomerMembershipController extends Controller
             ->first();
 
         if ($existing && now()->lt($existing->expires_at)) {
-            return redirect()->route('index')
+            return $this->home($request)
                 ->with('membershipPendingEmail', $validated['email'])
                 ->with('membershipVerificationStatus', 'A verification code has already been sent. Check your inbox or request another code.');
         }
@@ -88,7 +88,7 @@ class CustomerMembershipController extends Controller
         Notification::route('mail', [$validated['email'] => $validated['name']])
             ->notify(new MembershipEmailVerificationCode($code));
 
-        return redirect()->route('index')
+        return $this->home($request)
             ->with('membershipPendingEmail', $validated['email'])
             ->with('membershipVerificationStatus', 'We sent a verification code to your email address.');
     }
@@ -161,7 +161,7 @@ class CustomerMembershipController extends Controller
         Auth::guard('member')->login($membership);
         $request->session()->regenerate();
 
-        return redirect()->route('index')->with('status', 'Your email is verified and your membership is ready.');
+        return $this->home($request)->with('status', 'Your email is verified and your membership is ready.');
     }
 
     public function resendVerification(Request $request): RedirectResponse
@@ -204,9 +204,22 @@ class CustomerMembershipController extends Controller
             }
         }
 
-        return redirect()->route('index')
+        return $this->home($request)
             ->with('membershipPendingEmail', $validated['email'])
             ->with('membershipVerificationStatus', 'If a registration is awaiting verification, a new code will be sent when available.');
+    }
+
+    /**
+     * Forms on the soft file page (/s/{code}) send return_to so the customer lands back
+     * there; only that page is accepted, never an outside address.
+     */
+    private function home(Request $request): RedirectResponse
+    {
+        $to = $request->input('return_to');
+
+        return is_string($to) && preg_match('#^/s/'.SoftfileController::CODE_PATTERN.'$#', $to)
+            ? redirect($to)
+            : redirect()->route('index');
     }
 
     private function verificationCodeHash(string $code): string
@@ -248,19 +261,26 @@ class CustomerMembershipController extends Controller
         }
 
         $credentials = $request->validateWithBag('membershipLogin', [
-            'email' => ['required', 'string', 'email'],
+            'email' => ['required', 'string', 'max:255'],
             'password' => ['required', 'string'],
         ]);
 
-        if (! Auth::guard('member')->attempt($credentials)) {
+        // Email or phone number in the same box.
+        $login = $credentials['email'];
+        $field = str_contains($login, '@') ? 'email' : 'phone';
+        if ($field === 'phone') {
+            $login = (string) preg_replace('/[^0-9+]/', '', $login);
+        }
+
+        if ($login === '' || ! Auth::guard('member')->attempt([$field => $login, 'password' => $credentials['password']])) {
             return back()->withErrors([
-                'email' => 'The email or password is incorrect.',
+                'email' => 'The email/phone number or password is incorrect.',
             ], 'membershipLogin')->onlyInput('email');
         }
 
         $request->session()->regenerate();
 
-        return redirect()->route('index');
+        return $this->home($request);
     }
 
     public function logout(Request $request): RedirectResponse

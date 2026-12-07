@@ -375,6 +375,26 @@
             </div>
         </section>
 
+        @if ($softfiles->isNotEmpty())
+            <section class="membership-card card mb-4" aria-labelledby="softfile-title">
+                <div class="card-body p-4 p-md-5">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h2 id="softfile-title" class="h4 mb-0">Foto tersimpan</h2>
+                        <span class="badge rounded-pill bg-light text-dark">{{ $softfiles->count() }} sesi</span>
+                    </div>
+                    @foreach ($softfiles as $softfile)
+                        <a href="{{ route('softfile.show', $softfile->code) }}" class="d-flex justify-content-between align-items-center gap-3 border-top py-3 text-decoration-none text-reset">
+                            <span>
+                                <strong class="d-block">Sesi {{ $softfile->expires_at->copy()->subDays((int) config('services.softfile.days', 3))->locale('id')->translatedFormat('j F Y') }}</strong>
+                                <small class="text-secondary">{{ $softfile->outlet ?: 'Neo Photo' }} · disimpan sampai {{ $softfile->keepUntil()->locale('id')->translatedFormat('j F Y') }}</small>
+                            </span>
+                            <span class="btn btn-membership btn-sm rounded-pill px-3">Lihat</span>
+                        </a>
+                    @endforeach
+                </div>
+            </section>
+        @endif
+
         <section class="membership-card card" aria-labelledby="purchase-history-title">
             <div class="card-body p-4 p-md-5">
                 <div class="d-flex align-items-center justify-content-between mb-3">

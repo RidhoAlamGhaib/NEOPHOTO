@@ -11,6 +11,7 @@ use App\Http\Controllers\FrameCatalogController;
 use App\Http\Controllers\MachineStatusController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\SoftfileController;
 use App\Http\Middleware\DenyKaryawanAccess;
 use App\Http\Middleware\EnsureDashboardAccess;
 use App\Http\Middleware\EnsureKaryawanAccess;
@@ -44,6 +45,17 @@ Route::view('/about', 'about')->name('about');
 Route::get('/frames', [FrameCatalogController::class, 'index'])
     ->middleware('throttle:60,1,frames')
     ->name('frames');
+
+// Soft file sesi booth: QR di hasil cetak membuka halaman ini. Disimpan beberapa
+// hari, member bisa menyimpannya beberapa bulan.
+Route::get('/s/{code}', [SoftfileController::class, 'show'])
+    ->where('code', SoftfileController::CODE_PATTERN)
+    ->middleware('throttle:120,1,softfile')
+    ->name('softfile.show');
+Route::post('/s/{code}/simpan', [SoftfileController::class, 'keep'])
+    ->where('code', SoftfileController::CODE_PATTERN)
+    ->middleware(['auth:member', 'throttle:20,1,softfile-keep'])
+    ->name('softfile.keep');
 
 // ── 2. Member ───────────────────────────────────────────────────────────────
 
@@ -159,6 +171,10 @@ Route::post('/booth/coupon/done', [BoothController::class, 'couponDone'])
     ->middleware('throttle:60,1,booth-coupon-done');
 Route::post('/booth/heartbeat', [BoothController::class, 'heartbeat'])
     ->middleware('throttle:30,1,booth-heartbeat');
+Route::post('/booth/softfile', [SoftfileController::class, 'register'])
+    ->middleware('throttle:120,1,booth-softfile');
+Route::post('/booth/softfile/due', [SoftfileController::class, 'due'])
+    ->middleware('throttle:30,1,booth-softfile-due');
 
 // ── 8. Remote HP ────────────────────────────────────────────────────────────
 
