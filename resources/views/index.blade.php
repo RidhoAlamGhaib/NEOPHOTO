@@ -848,8 +848,8 @@
           <form method="POST" action="{{ route('membership.login') }}">
             @csrf
             <div class="mb-3">
-              <label for="member-login-email" class="form-label">Email</label>
-              <input id="member-login-email" class="form-control @error('email', 'membershipLogin') is-invalid @enderror" type="email" name="email" value="{{ old('email') }}" autocomplete="email" required>
+              <label for="member-login-email" class="form-label">Email atau No. HP</label>
+              <input id="member-login-email" class="form-control @error('email', 'membershipLogin') is-invalid @enderror" type="text" name="email" value="{{ old('email') }}" autocomplete="username" required>
               @error('email', 'membershipLogin')
                 <div class="invalid-feedback">{{ $message }}</div>
               @enderror

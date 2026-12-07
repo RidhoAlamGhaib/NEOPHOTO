@@ -30,6 +30,14 @@ return [
         'new_days' => (int) env('FRAMES_NEW_DAYS', 14),
         'cache_minutes' => (int) env('FRAMES_CACHE_MINUTES', 10),
     ],
+    // Soft file page (/s/{code}) the booth's QR opens: photos are read from the session's
+    // public Drive folder (same API key as the frame catalog unless set apart).
+    'softfile' => [
+        'days' => (int) env('SOFTFILE_DAYS', 3),               // free storage after the session
+        'hold_days' => (int) env('SOFTFILE_HOLD_DAYS', 90),    // a member keeps it this long
+        'api_key' => env('SOFTFILE_DRIVE_API_KEY', env('FRAMES_DRIVE_API_KEY', '')),
+        'cache_seconds' => (int) env('SOFTFILE_CACHE_SECONDS', 60),
+    ],
     'bca' => [
         'client_id' => env('BCA_SNAP_CLIENT_ID', ''),
         'client_secret' => env('BCA_SNAP_CLIENT_SECRET', ''),
