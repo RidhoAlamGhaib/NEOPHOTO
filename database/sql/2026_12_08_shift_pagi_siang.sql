@@ -18,7 +18,8 @@
 -- Jalanin SETELAH kode barunya ter-deploy. Kalau dijalanin lebih dulu,
 -- `shift_start` keburu hilang sementara kode lama masih membacanya.
 --
--- Script ini aman diulang. Backup dulu:
+-- Script ini aman diulang: semua langkahnya dicek dulu, jadi tidak ada baris
+-- yang perlu dilewati manual. Backup dulu:
 --   mysqldump -u <user> -p <nama_database> > backup-sebelum-shift.sql
 -- ============================================================================
 
@@ -50,12 +51,28 @@ ALTER TABLE `attendances`
 ALTER TABLE `attendances`
   ADD INDEX IF NOT EXISTS `attendances_shift_id_index` (`shift_id`);
 
--- Foreign key tidak pakai IF NOT EXISTS karena MariaDB tidak mendukungnya.
--- Kalau constraint-nya sudah ada, baris ini error "Duplicate key name" dan
--- boleh dilewati — tidak ada yang rusak.
-ALTER TABLE `attendances`
-  ADD CONSTRAINT `attendances_shift_id_foreign`
-  FOREIGN KEY (`shift_id`) REFERENCES `shifts` (`id`) ON DELETE SET NULL;
+-- ADD CONSTRAINT tidak punya IF NOT EXISTS di MariaDB, jadi dicek dulu ke
+-- information_schema. Kalau foreign key-nya sudah ada, blok ini tidak
+-- melakukan apa-apa dan tidak memunculkan error, jadi script tetap aman
+-- dijalankan berulang.
+SET @fk_sudah_ada := (
+  SELECT COUNT(*)
+    FROM `information_schema`.`TABLE_CONSTRAINTS`
+   WHERE `CONSTRAINT_SCHEMA` = DATABASE()
+     AND `TABLE_NAME`        = 'attendances'
+     AND `CONSTRAINT_NAME`   = 'attendances_shift_id_foreign'
+);
+
+SET @buat_fk := IF(@fk_sudah_ada = 0,
+  'ALTER TABLE `attendances`
+     ADD CONSTRAINT `attendances_shift_id_foreign`
+     FOREIGN KEY (`shift_id`) REFERENCES `shifts` (`id`) ON DELETE SET NULL',
+  'DO 0'
+);
+
+PREPARE pernyataan FROM @buat_fk;
+EXECUTE pernyataan;
+DEALLOCATE PREPARE pernyataan;
 
 -- ── 3. Beri shift untuk absen yang sudah tercatat ───────────────────────────
 -- Absen lama diarahkan ke shift yang jam masuknya paling dekat dengan
