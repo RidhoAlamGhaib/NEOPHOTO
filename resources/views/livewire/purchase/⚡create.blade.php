@@ -6,6 +6,7 @@ use App\Models\OrderItem;
 use App\Models\customer;
 use App\Models\CustomerMembership;
 use App\Models\OrderItemAddon;
+use App\Models\Outlet;
 use App\Services\TransactionCodeGenerator;
 use SweetAlert2\Laravel\Traits\WithSweetAlert;
 use SweetAlert2\Laravel\Swal;
@@ -401,10 +402,28 @@ new class extends Component
         $this->coupon->diskon = $frameDiscount + $printDiscount + $keyDiscount;
     }
 
+    // ── OUTLET ───────────────────────────────────────────────────────────────────
+    /**
+     * Outlet kasir yang sedang login, dengan ejaan resmi dari tabel outlets.
+     * Data lama memakai "Blok M" dan "Blok-M" untuk outlet yang sama, jadi
+     * nilainya diseragamkan dulu supaya promo per-outlet tidak salah tolak.
+     */
+    private function kasirOutlet(): ?string
+    {
+        $outlet = auth()->user()->outlet ?? null;
+
+        return Outlet::canonical($outlet) ?? ($outlet !== null && trim($outlet) !== '' ? $outlet : null);
+    }
+
+    private function isOutlet(string $outlet): bool
+    {
+        return Outlet::sameOutlet($this->kasirOutlet(), $outlet);
+    }
+
     // ── DOUBLE EXPERIENCE ────────────────────────────────────────────────────────
     private function checkDoubleExpEligibility(): void
     {
-        $isOutlet = strtolower(trim(auth()->user()->outlet ?? '')) === strtolower(self::DOUBLEEXP_OUTLET);
+        $isOutlet = $this->isOutlet(self::DOUBLEEXP_OUTLET);
 
         $hasHighAngle = $this->order
             ? $this->order->items->contains(fn($it) => (int) $it->product_id === self::DOUBLEEXP_HIGHANGLE)
@@ -423,7 +442,7 @@ new class extends Component
             return;
         }
 
-        if (strtolower(trim(auth()->user()->outlet ?? '')) !== strtolower(self::DOUBLEEXP_OUTLET)) {
+        if (! $this->isOutlet(self::DOUBLEEXP_OUTLET)) {
             $this->addError('coupon', 'Promo Double Experience cuma berlaku di outlet Gandaria City.');
             return;
         }
@@ -466,7 +485,7 @@ new class extends Component
     // ── SPECIAL HALLOWEEN (Plaza Blok M only) ──────────────────────────────────
     private function checkHalloweenEligibility(): void
     {
-        $isOutlet = strtolower(trim(auth()->user()->outlet ?? '')) === strtolower(self::HALLOWEEN_OUTLET);
+        $isOutlet = $this->isOutlet(self::HALLOWEEN_OUTLET);
         $isPeriod = $this->isHalloweenPeriod();
 
         $hasHighAngle = $this->order
@@ -490,7 +509,7 @@ new class extends Component
 
     public function applyHalloween(): void
     {
-        if (strtolower(trim(auth()->user()->outlet ?? '')) !== strtolower(self::HALLOWEEN_OUTLET)) {
+        if (! $this->isOutlet(self::HALLOWEEN_OUTLET)) {
             $this->addError('coupon', 'Promo Special Halloween cuma berlaku di outlet Plaza Blok M.');
             return;
         }
@@ -651,7 +670,7 @@ new class extends Component
                 'apprcode'    => $this->appr,
                 'total'       => max(0, $this->total - ($this->coupon->diskon ?? 0)),
                 'promo_id'    => ($this->coupon->id ?? 0),
-                'outlet'      => auth()->user()->outlet,
+                'outlet'      => $this->kasirOutlet(),
             ]);
         });
 
