@@ -44,6 +44,21 @@ function shift(string $nama): Shift
     return Shift::where('nama', $nama)->sole();
 }
 
+/**
+ * Komponen absen untuk karyawan ini, dengan shift sudah dipilih. Absen masuk
+ * selalu butuh pilihan shift, jadi hampir semua tes memerlukannya.
+ */
+function absen(User $user, ?string $namaShift = 'Pagi')
+{
+    $component = Livewire::actingAs($user)->test('attendance.⚡absen');
+
+    if ($namaShift !== null) {
+        $component->call('pilihShift', shift($namaShift)->id);
+    }
+
+    return $component;
+}
+
 // ── Halaman absen ───────────────────────────────────────────────────────────
 
 it('redirects guests away from the attendance page', function () {
@@ -69,17 +84,16 @@ it('shows the attendance page to a karyawan', function () {
         ->assertSee('Budi')
         ->assertSee('Blok-M')
         ->assertSee('Ambil Foto Selfie')
-        ->assertSee('Ambil foto dulu');
+        ->assertSee('Pilih shift dulu');
 });
 
 it('records a clock in with timestamp and location for the logged in karyawan', function () {
     $user = karyawan(['name' => 'Budi']);
 
-    Livewire::actingAs($user)
-        ->test('attendance.⚡absen')
+    absen($user)
         ->call('setPosition', -6.2443, 106.8003, 12)
         ->call('setPhoto', selfieDataUrl())->call('submit')
-        ->assertSee('Absen masuk tercatat');
+        ->assertSee('Absen masuk shift Pagi tercatat');
 
     $row = Attendance::sole();
 
@@ -95,7 +109,7 @@ it('records a clock in with timestamp and location for the logged in karyawan', 
 it('records a clock out on the second press of the same day', function () {
     $user = karyawan();
 
-    $component = Livewire::actingAs($user)->test('attendance.⚡absen');
+    $component = absen($user);
 
     $component->call('setPosition', -6.2443, 106.8003, 10)->call('setPhoto', selfieDataUrl())->call('submit');
     $component->call('setPosition', -6.2450, 106.8010, 15)
@@ -110,11 +124,10 @@ it('records a clock out on the second press of the same day', function () {
 });
 
 it('still records attendance when the browser refuses location', function () {
-    Livewire::actingAs(karyawan())
-        ->test('attendance.⚡absen')
+    absen(karyawan())
         ->call('setGeoDenied')
         ->call('setPhoto', selfieDataUrl())->call('submit')
-        ->assertSee('Absen masuk tercatat');
+        ->assertSee('Absen masuk shift Pagi tercatat');
 
     $row = Attendance::sole();
 
@@ -122,36 +135,52 @@ it('still records attendance when the browser refuses location', function () {
         ->and($row->clock_in_at)->not->toBeNull();
 });
 
-it('counts late minutes against the shift start plus tolerance', function () {
-    $pagi = shift('Pagi');
-    $pagi->update(['jam_masuk' => '09:00', 'toleransi_menit' => 10]);
-    $user = karyawan(['shift_id' => $pagi->id]);
+it('counts late minutes against the chosen shift plus tolerance', function () {
+    shift('Pagi')->update(['jam_masuk' => '09:00', 'toleransi_menit' => 10]);
 
     $this->travelTo(now()->setTime(9, 25));
 
-    Livewire::actingAs($user)->test('attendance.⚡absen')->call('setPhoto', selfieDataUrl())->call('submit');
+    absen(karyawan(), 'Pagi')->call('setPhoto', selfieDataUrl())->call('submit');
 
     expect(Attendance::sole()->late_minutes)->toBe(15);
 });
 
 it('records no lateness while still inside the tolerance', function () {
-    $pagi = shift('Pagi');
-    $pagi->update(['jam_masuk' => '09:00', 'toleransi_menit' => 15]);
-    $user = karyawan(['shift_id' => $pagi->id]);
+    shift('Pagi')->update(['jam_masuk' => '09:00', 'toleransi_menit' => 15]);
 
     $this->travelTo(now()->setTime(9, 10));
 
-    Livewire::actingAs($user)->test('attendance.⚡absen')->call('setPhoto', selfieDataUrl())->call('submit');
+    absen(karyawan(), 'Pagi')->call('setPhoto', selfieDataUrl())->call('submit');
 
     expect(Attendance::sole()->late_minutes)->toBe(0);
 });
 
-it('leaves lateness empty when no shift is assigned', function () {
-    Livewire::actingAs(karyawan(['shift_id' => null]))
-        ->test('attendance.⚡absen')
-        ->call('setPhoto', selfieDataUrl())->call('submit');
+it('refuses a clock in until a shift is picked', function () {
+    absen(karyawan(), null)
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit')
+        ->assertSee('Pilih shift dulu');
 
-    expect(Attendance::sole()->late_minutes)->toBeNull();
+    expect(Attendance::count())->toBe(0);
+});
+
+it('stores the shift the karyawan picked on the attendance row', function () {
+    absen(karyawan(), 'Siang')->call('setPhoto', selfieDataUrl())->call('submit');
+
+    expect(Attendance::sole()->shift->nama)->toBe('Siang');
+});
+
+it('lets the same karyawan work pagi one day and siang the next', function () {
+    $user = karyawan();
+
+    $this->travelTo(now()->startOfMonth()->setTime(9, 0));
+    absen($user, 'Pagi')->call('setPhoto', selfieDataUrl())->call('submit');
+
+    $this->travelTo(now()->addDay()->setTime(15, 0));
+    absen($user, 'Siang')->call('setPhoto', selfieDataUrl())->call('submit');
+
+    expect(Attendance::with('shift')->get()->pluck('shift.nama')->all())
+        ->toBe(['Pagi', 'Siang']);
 });
 
 it('starts a new session instead of closing a session left open for days', function () {
@@ -164,10 +193,9 @@ it('starts a new session instead of closing a session left open for days', funct
         'clock_out_at' => null,
     ]);
 
-    Livewire::actingAs($user)
-        ->test('attendance.⚡absen')
+    absen($user)
         ->call('setPhoto', selfieDataUrl())->call('submit')
-        ->assertSee('Absen masuk tercatat');
+        ->assertSee('Absen masuk shift Pagi tercatat');
 
     expect(Attendance::count())->toBe(2);
 });
@@ -187,7 +215,7 @@ it('shows a karyawan only their own attendance history', function () {
         'clock_out_at' => now()->subDays(1)->setTime(18, 0),
     ]);
 
-    $riwayat = Livewire::actingAs($user)->test('attendance.⚡absen')->instance()->riwayat();
+    $riwayat = absen($user)->instance()->riwayat();
 
     expect($riwayat)->toHaveCount(1)
         ->and($riwayat->first()->user_id)->toBe($user->id);
@@ -214,7 +242,6 @@ it('creates a karyawan account from the dashboard', function () {
         ->set('email', 'budi@neophoto.test')
         ->set('password', 'rahasia123')
         ->set('outlet', 'Gandaria City')
-        ->set('shiftId', shift('Siang')->id)
         ->call('save')
         ->assertHasNoErrors();
 
@@ -222,7 +249,6 @@ it('creates a karyawan account from the dashboard', function () {
 
     expect($user->role)->toBe(User::ROLE_KARYAWAN)
         ->and($user->outlet)->toBe('Gandaria City')
-        ->and($user->shift->nama)->toBe('Siang')
         ->and($user->is_active)->toBeTrue()
         ->and(Hash::check('rahasia123', $user->password))->toBeTrue();
 });
@@ -316,8 +342,7 @@ it('still lets a kasir account open the kasir pages', function () {
 // ── Foto selfie ─────────────────────────────────────────────────────────────
 
 it('refuses to record attendance without a photo', function () {
-    Livewire::actingAs(karyawan())
-        ->test('attendance.⚡absen')
+    absen(karyawan())
         ->call('submit')
         ->assertSee('Ambil foto dulu sebelum absen');
 
@@ -327,11 +352,10 @@ it('refuses to record attendance without a photo', function () {
 it('stores the selfie on the private disk and keeps the path', function () {
     $user = karyawan();
 
-    Livewire::actingAs($user)
-        ->test('attendance.⚡absen')
+    absen($user)
         ->call('setPhoto', selfieDataUrl())
         ->call('submit')
-        ->assertSee('Absen masuk tercatat');
+        ->assertSee('Absen masuk shift Pagi tercatat');
 
     $row = Attendance::sole();
 
@@ -346,7 +370,7 @@ it('stores the selfie on the private disk and keeps the path', function () {
 it('stores a second selfie when clocking out', function () {
     $user = karyawan();
 
-    $component = Livewire::actingAs($user)->test('attendance.⚡absen');
+    $component = absen($user);
 
     $component->call('setPhoto', selfieDataUrl())->call('submit');
     $component->call('setPhoto', selfieDataUrl())->call('submit');
@@ -358,8 +382,7 @@ it('stores a second selfie when clocking out', function () {
 });
 
 it('clears the held photo after a successful absen so the next one needs a fresh shot', function () {
-    $component = Livewire::actingAs(karyawan())
-        ->test('attendance.⚡absen')
+    $component = absen(karyawan())
         ->call('setPhoto', selfieDataUrl())
         ->call('submit');
 
@@ -367,8 +390,7 @@ it('clears the held photo after a successful absen so the next one needs a fresh
 });
 
 it('rejects anything that is not a jpeg from the camera', function (string $payload) {
-    Livewire::actingAs(karyawan())
-        ->test('attendance.⚡absen')
+    absen(karyawan())
         ->call('setPhoto', $payload)
         ->call('submit')
         ->assertSee('Foto harus berupa JPEG dari kamera');
@@ -384,8 +406,7 @@ it('rejects anything that is not a jpeg from the camera', function (string $payl
 it('shows a photo to the karyawan who took it', function () {
     $user = karyawan();
 
-    Livewire::actingAs($user)
-        ->test('attendance.⚡absen')
+    absen($user)
         ->call('setPhoto', selfieDataUrl())
         ->call('submit');
 
@@ -401,8 +422,7 @@ it('hides a photo from a different karyawan', function () {
     $owner = karyawan();
     $other = karyawan();
 
-    Livewire::actingAs($owner)
-        ->test('attendance.⚡absen')
+    absen($owner)
         ->call('setPhoto', selfieDataUrl())
         ->call('submit');
 
@@ -412,8 +432,7 @@ it('hides a photo from a different karyawan', function () {
 });
 
 it('shows any photo to an admin', function () {
-    Livewire::actingAs(karyawan())
-        ->test('attendance.⚡absen')
+    absen(karyawan())
         ->call('setPhoto', selfieDataUrl())
         ->call('submit');
 
@@ -425,8 +444,7 @@ it('shows any photo to an admin', function () {
 it('returns not found for a session with no photo on that side', function () {
     $user = karyawan();
 
-    Livewire::actingAs($user)
-        ->test('attendance.⚡absen')
+    absen($user)
         ->call('setPhoto', selfieDataUrl())
         ->call('submit');
 
@@ -436,8 +454,7 @@ it('returns not found for a session with no photo on that side', function () {
 });
 
 it('puts photo links in the csv export', function () {
-    Livewire::actingAs(karyawan(['name' => 'Budi']))
-        ->test('attendance.⚡absen')
+    absen(karyawan(['name' => 'Budi']))
         ->call('setPhoto', selfieDataUrl())
         ->call('submit');
 
@@ -450,35 +467,118 @@ it('puts photo links in the csv export', function () {
         ->toContain(route('attendance.photo', [Attendance::sole(), 'in']));
 });
 
+// ── Catatan pulang ──────────────────────────────────────────────────────────
+
+it('offers a note box only when clocking out', function () {
+    $user = karyawan();
+
+    $this->actingAs($user)->get('/absen')->assertOk()->assertDontSee('absen-catatan');
+
+    absen($user)->call('setPhoto', selfieDataUrl())->call('submit');
+
+    $this->actingAs($user)->get('/absen')->assertOk()->assertSee('absen-catatan');
+});
+
+it('saves the note the karyawan writes when clocking out', function () {
+    $user = karyawan();
+
+    $component = absen($user);
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
+    $component->set('catatan', '  AC rusak dari siang  ')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit')
+        ->assertSee('Absen pulang tercatat');
+
+    expect(Attendance::sole()->clock_out_note)->toBe('AC rusak dari siang');
+});
+
+it('leaves the note empty when the karyawan writes nothing', function () {
+    $user = karyawan();
+
+    $component = absen($user);
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
+    $component->set('catatan', '   ')->call('setPhoto', selfieDataUrl())->call('submit');
+
+    expect(Attendance::sole()->clock_out_note)->toBeNull();
+});
+
+it('refuses a note longer than five hundred characters', function () {
+    $user = karyawan();
+
+    $component = absen($user);
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
+    $component->set('catatan', str_repeat('a', 501))
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit')
+        ->assertSee('Catatan kepanjangan');
+
+    expect(Attendance::sole()->clock_out_at)->toBeNull();
+});
+
+it('shows the note to the karyawan in their own history', function () {
+    $user = karyawan();
+
+    Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_at' => now()->subHours(9),
+        'clock_out_at' => now()->subHour(),
+        'clock_out_note' => 'Titip kunci ke Budi',
+    ]);
+
+    $this->actingAs($user)->get('/absen')->assertOk()->assertSee('Titip kunci ke Budi');
+});
+
+it('shows the note to the admin on the dashboard', function () {
+    Attendance::factory()->create([
+        'user_id' => karyawan()->id,
+        'clock_in_at' => now()->subHours(9),
+        'clock_out_at' => now()->subHour(),
+        'clock_out_note' => 'Lembur bantu event',
+    ]);
+
+    $this->actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->get('/dashboard/absensi')
+        ->assertOk()
+        ->assertSee('Lembur bantu event');
+});
+
+it('puts the note in the csv export', function () {
+    Attendance::factory()->create([
+        'user_id' => karyawan()->id,
+        'clock_in_at' => now()->startOfMonth()->setTime(9, 0),
+        'clock_out_at' => now()->startOfMonth()->setTime(17, 0),
+        'clock_out_note' => 'Printer macet',
+    ]);
+
+    $csv = $this->actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->get(route('attendance.export'))
+        ->streamedContent();
+
+    expect($csv)->toContain('Catatan Pulang')->toContain('Printer macet');
+});
+
 // ── Shift pagi dan siang ────────────────────────────────────────────────────
 
 it('ships two shifts, pagi and siang, ordered by start time', function () {
     expect(Shift::aktif()->pluck('nama')->all())->toBe(['Pagi', 'Siang']);
 });
 
-it('counts lateness against the siang shift for a siang karyawan', function () {
-    $siang = shift('Siang');
-    $siang->update(['jam_masuk' => '15:00', 'toleransi_menit' => 10]);
-
-    $user = karyawan(['shift_id' => $siang->id]);
+it('counts lateness against the siang hour when siang is picked', function () {
+    shift('Siang')->update(['jam_masuk' => '15:00', 'toleransi_menit' => 10]);
 
     $this->travelTo(now()->setTime(15, 30));
 
-    Livewire::actingAs($user)
-        ->test('attendance.⚡absen')
+    absen(karyawan(), 'Siang')
         ->call('setPhoto', selfieDataUrl())
         ->call('submit');
 
     expect(Attendance::sole()->late_minutes)->toBe(20);
 });
 
-it('does not call a siang karyawan late for arriving at the pagi hour', function () {
-    $user = karyawan(['shift_id' => shift('Siang')->id]);
-
+it('does not call someone late for arriving early for the siang shift', function () {
     $this->travelTo(now()->setTime(9, 0));
 
-    Livewire::actingAs($user)
-        ->test('attendance.⚡absen')
+    absen(karyawan(), 'Siang')
         ->call('setPhoto', selfieDataUrl())
         ->call('submit');
 
@@ -487,8 +587,6 @@ it('does not call a siang karyawan late for arriving at the pagi hour', function
 
 it('changes the shift hour for everyone on that shift at once', function () {
     $pagi = shift('Pagi');
-    karyawan(['shift_id' => $pagi->id]);
-    karyawan(['shift_id' => $pagi->id]);
 
     Livewire::actingAs(User::factory()->create(['outlet' => 'admin']))
         ->test('attendance.⚡dashboard')
@@ -500,8 +598,22 @@ it('changes the shift hour for everyone on that shift at once', function () {
     $pagi->refresh();
 
     expect($pagi->jamMasukSingkat())->toBe('08:30')
-        ->and($pagi->toleransi_menit)->toBe(5)
-        ->and(User::where('shift_id', $pagi->id)->count())->toBe(2);
+        ->and($pagi->toleransi_menit)->toBe(5);
+});
+
+it('leaves lateness already recorded alone when the shift hour moves', function () {
+    $this->travelTo(now()->setTime(9, 30));
+
+    absen(karyawan(), 'Pagi')->call('setPhoto', selfieDataUrl())->call('submit');
+
+    $pagi = shift('Pagi');
+
+    Livewire::actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->test('attendance.⚡dashboard')
+        ->set("shiftForm.{$pagi->id}.jam", '10:00')
+        ->call('saveShifts');
+
+    expect(Attendance::sole()->late_minutes)->toBe(20);
 });
 
 it('refuses a shift hour that is not a real time', function () {
@@ -516,30 +628,33 @@ it('refuses a shift hour that is not a real time', function () {
     expect($pagi->refresh()->jamMasukSingkat())->toBe('09:00');
 });
 
-it('requires a shift when creating a karyawan account', function () {
-    Livewire::actingAs(User::factory()->create(['outlet' => 'admin']))
-        ->test('attendance.⚡dashboard')
-        ->set('name', 'Budi')
-        ->set('email', 'budi@neophoto.test')
-        ->set('password', 'rahasia123')
-        ->set('outlet', 'Blok-M')
-        ->set('shiftId', null)
-        ->call('save')
-        ->assertHasErrors(['shiftId']);
+it('offers both shifts to pick from on the absen page', function () {
+    $this->actingAs(karyawan())
+        ->get('/absen')
+        ->assertOk()
+        ->assertSee('Masuk shift apa?')
+        ->assertSee('Pagi')
+        ->assertSee('Siang')
+        ->assertSee('Pilih shift dulu');
 });
 
-it('shows the karyawan their shift on the absen page', function () {
-    $this->actingAs(karyawan(['shift_id' => shift('Siang')->id]))
+it('shows the running shift once the karyawan has clocked in', function () {
+    $user = karyawan();
+
+    absen($user, 'Siang')->call('setPhoto', selfieDataUrl())->call('submit');
+
+    $this->actingAs($user)
         ->get('/absen')
         ->assertOk()
         ->assertSee('Shift Siang (15:00)');
 });
 
 it('puts the shift in the csv export', function () {
-    $user = karyawan(['name' => 'Budi', 'shift_id' => shift('Pagi')->id]);
+    $user = karyawan(['name' => 'Budi']);
 
     Attendance::factory()->create([
         'user_id' => $user->id,
+        'shift_id' => shift('Pagi')->id,
         'clock_in_at' => now()->startOfMonth()->setTime(9, 0),
         'clock_out_at' => now()->startOfMonth()->setTime(17, 0),
     ]);

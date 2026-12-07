@@ -1,13 +1,22 @@
 -- ============================================================================
--- NEO PHOTO — Shift pagi dan siang
--- Untuk MariaDB 10.11 (produksi). Lanjutan dari 2026_12_07_absensi_outlet.sql,
--- jadi jalanin yang itu dulu kalau belum.
+-- NEO PHOTO — Shift pagi/siang + catatan pulang
+-- Untuk MariaDB 10.11 (produksi). Lanjutan dari 2026_12_07_absensi_outlet.sql
+-- dan 2026_12_08_hotfix_kolom_foto_absen.sql, jadi jalanin keduanya dulu
+-- kalau belum.
 --
--- Yang berubah: jam masuk tidak lagi diatur per karyawan, tapi per shift.
--- Kolom shift_start dan late_tolerance_minutes di users dibuang dan diganti
--- shift_id. Kalau sudah ada karyawan yang jam masuknya diisi, nilainya
--- dipindah dulu ke shift terdekat sebelum kolomnya dibuang, jadi tidak ada
--- jadwal yang hilang.
+-- Yang berubah:
+--   1. Ada tabel `shifts` berisi Pagi (09:00) dan Siang (15:00).
+--   2. Shift menempel di sesi absen, bukan di akun: karyawan memilih sendiri
+--      pagi atau siang setiap kali absen masuk. Jadi kolomnya di `attendances`,
+--      bukan di `users`.
+--   3. Kolom `shift_start` dan `late_tolerance_minutes` di `users` dibuang.
+--      Kalau sudah ada karyawan yang jam masuknya diisi, absen lamanya
+--      diberi shift terdekat dulu supaya rekap lama tidak jadi kosong.
+--   4. Ada kolom `clock_out_note`: catatan bebas yang diisi karyawan saat
+--      absen pulang.
+--
+-- Jalanin SETELAH kode barunya ter-deploy. Kalau dijalanin lebih dulu,
+-- `shift_start` keburu hilang sementara kode lama masih membacanya.
 --
 -- Script ini aman diulang. Backup dulu:
 --   mysqldump -u <user> -p <nama_database> > backup-sebelum-shift.sql
@@ -32,44 +41,56 @@ INSERT IGNORE INTO `shifts` (`nama`, `jam_masuk`, `toleransi_menit`, `is_active`
   ('Pagi',  '09:00:00', 10, 1, NOW(), NOW()),
   ('Siang', '15:00:00', 10, 1, NOW(), NOW());
 
--- ── 2. Kolom shift_id di users ──────────────────────────────────────────────
+-- ── 2. Kolom shift_id dan catatan di attendances ────────────────────────────
 
-ALTER TABLE `users`
-  ADD COLUMN IF NOT EXISTS `shift_id` BIGINT UNSIGNED NULL AFTER `role`;
+ALTER TABLE `attendances`
+  ADD COLUMN IF NOT EXISTS `shift_id`       BIGINT UNSIGNED NULL AFTER `outlet`,
+  ADD COLUMN IF NOT EXISTS `clock_out_note` VARCHAR(500)    NULL AFTER `clock_out_photo_path`;
 
-ALTER TABLE `users`
-  ADD INDEX IF NOT EXISTS `users_shift_id_index` (`shift_id`);
+ALTER TABLE `attendances`
+  ADD INDEX IF NOT EXISTS `attendances_shift_id_index` (`shift_id`);
 
 -- Foreign key tidak pakai IF NOT EXISTS karena MariaDB tidak mendukungnya.
 -- Kalau constraint-nya sudah ada, baris ini error "Duplicate key name" dan
 -- boleh dilewati — tidak ada yang rusak.
-ALTER TABLE `users`
-  ADD CONSTRAINT `users_shift_id_foreign`
+ALTER TABLE `attendances`
+  ADD CONSTRAINT `attendances_shift_id_foreign`
   FOREIGN KEY (`shift_id`) REFERENCES `shifts` (`id`) ON DELETE SET NULL;
 
--- ── 3. Pindahkan jadwal yang sudah ada ──────────────────────────────────────
--- Tiap karyawan diarahkan ke shift yang jam masuknya paling dekat dengan
--- shift_start lamanya. Kalau kolom shift_start sudah tidak ada, MariaDB akan
+-- ── 3. Beri shift untuk absen yang sudah tercatat ───────────────────────────
+-- Absen lama diarahkan ke shift yang jam masuknya paling dekat dengan
+-- shift_start karyawannya. Kalau kolom shift_start sudah tidak ada, MariaDB
 -- menolak baris ini dengan "Unknown column" — itu berarti langkahnya sudah
 -- pernah jalan, lewati saja.
 
-UPDATE `users` AS `u`
-SET `u`.`shift_id` = (
+UPDATE `attendances` AS `a`
+JOIN `users` AS `u` ON `u`.`id` = `a`.`user_id`
+SET `a`.`shift_id` = (
   SELECT `s`.`id` FROM `shifts` AS `s`
   ORDER BY ABS(TIME_TO_SEC(`s`.`jam_masuk`) - TIME_TO_SEC(`u`.`shift_start`))
   LIMIT 1
 )
 WHERE `u`.`shift_start` IS NOT NULL
-  AND `u`.`shift_id` IS NULL;
+  AND `a`.`shift_id` IS NULL;
 
--- Karyawan yang belum punya jadwal dikasih shift pagi sebagai titik awal.
-UPDATE `users`
-SET `shift_id` = (SELECT `id` FROM `shifts` WHERE `nama` = 'Pagi' LIMIT 1)
-WHERE `role` = 'karyawan' AND `shift_id` IS NULL;
+-- Sisanya diarahkan ke shift yang paling dekat dengan jam masuk aslinya.
+UPDATE `attendances` AS `a`
+SET `a`.`shift_id` = (
+  SELECT `s`.`id` FROM `shifts` AS `s`
+  ORDER BY ABS(TIME_TO_SEC(`s`.`jam_masuk`) - TIME_TO_SEC(TIME(`a`.`clock_in_at`)))
+  LIMIT 1
+)
+WHERE `a`.`shift_id` IS NULL;
 
--- ── 4. Buang kolom lama ─────────────────────────────────────────────────────
+-- ── 4. Buang kolom lama di users ────────────────────────────────────────────
+-- Termasuk shift_id kalau versi sebelumnya sempat dijalankan: shift sekarang
+-- hanya ada di attendances.
 
 ALTER TABLE `users`
+  DROP FOREIGN KEY IF EXISTS `users_shift_id_foreign`;
+
+ALTER TABLE `users`
+  DROP COLUMN IF EXISTS `shift_id`,
   DROP COLUMN IF EXISTS `shift_start`,
   DROP COLUMN IF EXISTS `late_tolerance_minutes`;
 
@@ -78,10 +99,14 @@ ALTER TABLE `users`
 SET @batch := (SELECT COALESCE(MAX(`batch`), 0) + 1 FROM `migrations`);
 
 INSERT IGNORE INTO `migrations` (`migration`, `batch`) VALUES
-  ('2026_12_07_234000_create_shifts_table', @batch);
+  ('2026_12_07_234000_create_shifts_table', @batch),
+  ('2026_12_08_000100_add_clock_out_note_to_attendances_table', @batch);
 
 -- ── 6. Cek hasilnya ─────────────────────────────────────────────────────────
 -- SELECT * FROM `shifts`;
--- SELECT u.`name`, u.`email`, u.`outlet`, s.`nama` AS shift, s.`jam_masuk`
---   FROM `users` u LEFT JOIN `shifts` s ON s.`id` = u.`shift_id`
---  WHERE u.`role` = 'karyawan';
+-- SELECT a.`clock_in_at`, u.`name`, s.`nama` AS shift, a.`late_minutes`,
+--        a.`clock_out_note`
+--   FROM `attendances` a
+--   JOIN `users` u  ON u.`id` = a.`user_id`
+--   LEFT JOIN `shifts` s ON s.`id` = a.`shift_id`
+--  ORDER BY a.`clock_in_at` DESC LIMIT 20;
