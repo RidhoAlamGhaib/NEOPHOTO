@@ -18,10 +18,12 @@ class Attendance extends Model
         'clock_in_lat',
         'clock_in_lng',
         'clock_in_accuracy',
+        'clock_in_photo_path',
         'clock_out_at',
         'clock_out_lat',
         'clock_out_lng',
         'clock_out_accuracy',
+        'clock_out_photo_path',
         'late_minutes',
     ];
 
@@ -55,6 +57,17 @@ class Attendance extends Model
         }
 
         return (int) $this->clock_in_at->diffInMinutes($this->clock_out_at);
+    }
+
+    /** Path selfie di disk privat, kosong kalau sesi itu belum ada fotonya. */
+    public function photoPath(string $which = 'in'): ?string
+    {
+        return $which === 'in' ? $this->clock_in_photo_path : $this->clock_out_photo_path;
+    }
+
+    public function hasPhoto(string $which = 'in'): bool
+    {
+        return ! empty($this->photoPath($which));
     }
 
     /** Link peta untuk mengecek lokasi absen, kosong kalau GPS tidak terkirim. */

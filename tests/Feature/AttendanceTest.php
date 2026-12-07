@@ -5,9 +5,28 @@ use App\Models\Outlet;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    Storage::fake('local');
+});
+
+/** Data URL JPEG kecil, menirukan hasil kompresi kamera di HP. */
+function selfieDataUrl(int $width = 120, int $height = 160): string
+{
+    $image = imagecreatetruecolor($width, $height);
+    imagefill($image, 0, 0, imagecolorallocate($image, 180, 140, 200));
+
+    ob_start();
+    imagejpeg($image, null, 85);
+    $binary = (string) ob_get_clean();
+    imagedestroy($image);
+
+    return 'data:image/jpeg;base64,'.base64_encode($binary);
+}
 
 function karyawan(array $attributes = []): User
 {
@@ -42,7 +61,8 @@ it('shows the attendance page to a karyawan', function () {
         ->assertOk()
         ->assertSee('Budi')
         ->assertSee('Blok-M')
-        ->assertSee('Absen Masuk');
+        ->assertSee('Ambil Foto Selfie')
+        ->assertSee('Ambil foto dulu');
 });
 
 it('records a clock in with timestamp and location for the logged in karyawan', function () {
@@ -51,7 +71,7 @@ it('records a clock in with timestamp and location for the logged in karyawan', 
     Livewire::actingAs($user)
         ->test('attendance.⚡absen')
         ->call('setPosition', -6.2443, 106.8003, 12)
-        ->call('submit')
+        ->call('setPhoto', selfieDataUrl())->call('submit')
         ->assertSee('Absen masuk tercatat');
 
     $row = Attendance::sole();
@@ -70,9 +90,9 @@ it('records a clock out on the second press of the same day', function () {
 
     $component = Livewire::actingAs($user)->test('attendance.⚡absen');
 
-    $component->call('setPosition', -6.2443, 106.8003, 10)->call('submit');
+    $component->call('setPosition', -6.2443, 106.8003, 10)->call('setPhoto', selfieDataUrl())->call('submit');
     $component->call('setPosition', -6.2450, 106.8010, 15)
-        ->call('submit')
+        ->call('setPhoto', selfieDataUrl())->call('submit')
         ->assertSee('Absen pulang tercatat');
 
     $row = Attendance::sole();
@@ -86,7 +106,7 @@ it('still records attendance when the browser refuses location', function () {
     Livewire::actingAs(karyawan())
         ->test('attendance.⚡absen')
         ->call('setGeoDenied')
-        ->call('submit')
+        ->call('setPhoto', selfieDataUrl())->call('submit')
         ->assertSee('Absen masuk tercatat');
 
     $row = Attendance::sole();
@@ -100,7 +120,7 @@ it('counts late minutes against the shift start plus tolerance', function () {
 
     $this->travelTo(now()->setTime(9, 25));
 
-    Livewire::actingAs($user)->test('attendance.⚡absen')->call('submit');
+    Livewire::actingAs($user)->test('attendance.⚡absen')->call('setPhoto', selfieDataUrl())->call('submit');
 
     expect(Attendance::sole()->late_minutes)->toBe(15);
 });
@@ -110,7 +130,7 @@ it('records no lateness while still inside the tolerance', function () {
 
     $this->travelTo(now()->setTime(9, 10));
 
-    Livewire::actingAs($user)->test('attendance.⚡absen')->call('submit');
+    Livewire::actingAs($user)->test('attendance.⚡absen')->call('setPhoto', selfieDataUrl())->call('submit');
 
     expect(Attendance::sole()->late_minutes)->toBe(0);
 });
@@ -118,7 +138,7 @@ it('records no lateness while still inside the tolerance', function () {
 it('leaves lateness empty when no shift start is configured', function () {
     Livewire::actingAs(karyawan(['shift_start' => null]))
         ->test('attendance.⚡absen')
-        ->call('submit');
+        ->call('setPhoto', selfieDataUrl())->call('submit');
 
     expect(Attendance::sole()->late_minutes)->toBeNull();
 });
@@ -135,7 +155,7 @@ it('starts a new session instead of closing a session left open for days', funct
 
     Livewire::actingAs($user)
         ->test('attendance.⚡absen')
-        ->call('submit')
+        ->call('setPhoto', selfieDataUrl())->call('submit')
         ->assertSee('Absen masuk tercatat');
 
     expect(Attendance::count())->toBe(2);
@@ -281,4 +301,141 @@ it('still lets a kasir account open the kasir pages', function () {
     $this->actingAs(User::factory()->create(['outlet' => 'Blok-M', 'role' => null]))
         ->get('/dashboard/machines')
         ->assertOk();
+});
+
+// ── Foto selfie ─────────────────────────────────────────────────────────────
+
+it('refuses to record attendance without a photo', function () {
+    Livewire::actingAs(karyawan())
+        ->test('attendance.⚡absen')
+        ->call('submit')
+        ->assertSee('Ambil foto dulu sebelum absen');
+
+    expect(Attendance::count())->toBe(0);
+});
+
+it('stores the selfie on the private disk and keeps the path', function () {
+    $user = karyawan();
+
+    Livewire::actingAs($user)
+        ->test('attendance.⚡absen')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit')
+        ->assertSee('Absen masuk tercatat');
+
+    $row = Attendance::sole();
+
+    expect($row->clock_in_photo_path)->toStartWith('absen/')
+        ->and($row->clock_in_photo_path)->toEndWith('.jpg')
+        ->and($row->hasPhoto('in'))->toBeTrue()
+        ->and($row->hasPhoto('out'))->toBeFalse();
+
+    Storage::disk('local')->assertExists($row->clock_in_photo_path);
+});
+
+it('stores a second selfie when clocking out', function () {
+    $user = karyawan();
+
+    $component = Livewire::actingAs($user)->test('attendance.⚡absen');
+
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
+
+    $row = Attendance::sole();
+
+    expect($row->hasPhoto('out'))->toBeTrue()
+        ->and($row->clock_out_photo_path)->not->toBe($row->clock_in_photo_path);
+});
+
+it('clears the held photo after a successful absen so the next one needs a fresh shot', function () {
+    $component = Livewire::actingAs(karyawan())
+        ->test('attendance.⚡absen')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit');
+
+    $component->assertSet('photo', '');
+});
+
+it('rejects anything that is not a jpeg from the camera', function (string $payload) {
+    Livewire::actingAs(karyawan())
+        ->test('attendance.⚡absen')
+        ->call('setPhoto', $payload)
+        ->call('submit')
+        ->assertSee('Foto harus berupa JPEG dari kamera');
+
+    expect(Attendance::count())->toBe(0);
+})->with([
+    'png disguised' => 'data:image/jpeg;base64,'.
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'wrong mime' => 'data:image/png;base64,iVBORw0KGgo=',
+    'plain text' => 'bukan-foto',
+]);
+
+it('shows a photo to the karyawan who took it', function () {
+    $user = karyawan();
+
+    Livewire::actingAs($user)
+        ->test('attendance.⚡absen')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit');
+
+    $row = Attendance::sole();
+
+    $this->actingAs($user)
+        ->get(route('attendance.photo', [$row, 'in']))
+        ->assertOk()
+        ->assertHeader('content-type', 'image/jpeg');
+});
+
+it('hides a photo from a different karyawan', function () {
+    $owner = karyawan();
+    $other = karyawan();
+
+    Livewire::actingAs($owner)
+        ->test('attendance.⚡absen')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit');
+
+    $this->actingAs($other)
+        ->get(route('attendance.photo', [Attendance::sole(), 'in']))
+        ->assertForbidden();
+});
+
+it('shows any photo to an admin', function () {
+    Livewire::actingAs(karyawan())
+        ->test('attendance.⚡absen')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit');
+
+    $this->actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->get(route('attendance.photo', [Attendance::sole(), 'in']))
+        ->assertOk();
+});
+
+it('returns not found for a session with no photo on that side', function () {
+    $user = karyawan();
+
+    Livewire::actingAs($user)
+        ->test('attendance.⚡absen')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit');
+
+    $this->actingAs($user)
+        ->get(route('attendance.photo', [Attendance::sole(), 'out']))
+        ->assertNotFound();
+});
+
+it('puts photo links in the csv export', function () {
+    Livewire::actingAs(karyawan(['name' => 'Budi']))
+        ->test('attendance.⚡absen')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit');
+
+    $response = $this->actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->get(route('attendance.export'));
+
+    $csv = $response->streamedContent();
+
+    expect($csv)->toContain('Foto Masuk')
+        ->toContain(route('attendance.photo', [Attendance::sole(), 'in']));
 });

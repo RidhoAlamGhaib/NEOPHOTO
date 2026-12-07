@@ -125,3 +125,10 @@ Route::get('/dashboard/absensi', [AttendanceController::class, 'index'])
 Route::get('/dashboard/absensi/export', [AttendanceController::class, 'export'])
     ->name('attendance.export')
     ->middleware(['auth', EnsureDashboardAccess::class, 'throttle:20,1,absen-export']);
+
+// Foto absen tidak disimpan di docroot. Admin boleh melihat semuanya,
+// karyawan hanya fotonya sendiri; pengecekannya di controller.
+Route::get('/absen/foto/{attendance}/{which}', [AttendanceController::class, 'photo'])
+    ->whereIn('which', ['in', 'out'])
+    ->name('attendance.photo')
+    ->middleware(['auth', 'throttle:120,1,absen-foto']);

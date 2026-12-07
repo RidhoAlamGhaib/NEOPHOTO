@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Attendance;
+use App\Services\AttendancePhotoStorage;
 use Illuminate\Support\Carbon;
 use Livewire\Component;
 
@@ -18,6 +19,9 @@ new class extends Component
 
     public string $resultKind = '';
 
+    /** Selfie hasil kompresi di HP, berupa data URL JPEG. */
+    public string $photo = '';
+
     /** Dipanggil dari JS setelah browser memberi izin lokasi. */
     public function setPosition(float $lat, float $lng, ?int $accuracy = null): void
     {
@@ -30,6 +34,18 @@ new class extends Component
     public function setGeoDenied(): void
     {
         $this->geoStatus = 'denied';
+    }
+
+    public function setPhoto(string $dataUrl): void
+    {
+        $this->photo = $dataUrl;
+        $this->resultMessage = '';
+        $this->resultKind = '';
+    }
+
+    public function clearPhoto(): void
+    {
+        $this->photo = '';
     }
 
     /** Sesi yang sedang berjalan, menentukan tombol masuk atau pulang. */
@@ -74,7 +90,7 @@ new class extends Component
         ];
     }
 
-    public function submit(): void
+    public function submit(AttendancePhotoStorage $photos): void
     {
         $user = auth()->user();
 
@@ -85,8 +101,28 @@ new class extends Component
             return;
         }
 
+        if ($this->photo === '') {
+            $this->resultKind = 'error';
+            $this->resultMessage = 'Ambil foto dulu sebelum absen.';
+
+            return;
+        }
+
         $now = Carbon::now();
         $open = $user->openAttendance($now);
+        $which = $open ? 'out' : 'in';
+
+        // Foto disimpan lebih dulu: kalau gagal, tidak ada absen setengah jadi
+        // yang tercatat tanpa bukti foto.
+        try {
+            $photoPath = $photos->store($this->photo, $user->id, $which, $now);
+        } catch (RuntimeException $e) {
+            $this->resultKind = 'error';
+            $this->resultMessage = $e->getMessage();
+            $this->photo = '';
+
+            return;
+        }
 
         if ($open) {
             $open->update([
@@ -94,10 +130,12 @@ new class extends Component
                 'clock_out_lat' => $this->lat,
                 'clock_out_lng' => $this->lng,
                 'clock_out_accuracy' => $this->accuracy,
+                'clock_out_photo_path' => $photoPath,
             ]);
 
             $worked = $open->fresh()->workedMinutes() ?? 0;
 
+            $this->photo = '';
             $this->resultKind = 'success';
             $this->resultMessage = sprintf(
                 'Absen pulang tercatat %s. Lama kerja %d jam %d menit.',
@@ -116,9 +154,11 @@ new class extends Component
             'clock_in_lat' => $this->lat,
             'clock_in_lng' => $this->lng,
             'clock_in_accuracy' => $this->accuracy,
+            'clock_in_photo_path' => $photoPath,
             'late_minutes' => $user->lateMinutesFor($now),
         ]);
 
+        $this->photo = '';
         $this->resultKind = 'success';
         $this->resultMessage = "Absen masuk tercatat {$now->format('H:i')}. Selamat bekerja!";
     }
@@ -160,6 +200,17 @@ new class extends Component
         .absen-empty{padding:18px 0;text-align:center;font-size:13px;color:#8a81a0}
         .absen-logout{display:block;margin:18px auto 0;max-width:440px;width:100%;text-align:center;
             font-size:13px;color:#7c3aed;text-decoration:none}
+        .absen-cam{margin-bottom:18px}
+        .absen-shot{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:14px;
+            border:2px dashed #cfc4ea;border-radius:12px;background:#faf8ff;color:#6d3ec4;
+            font-size:15px;font-weight:600;cursor:pointer}
+        .absen-shot input{display:none}
+        .absen-preview{position:relative;border-radius:12px;overflow:hidden;background:#000}
+        .absen-preview img{display:block;width:100%;max-height:340px;object-fit:contain}
+        .absen-retake{position:absolute;right:10px;bottom:10px;padding:8px 14px;border:0;border-radius:8px;
+            background:rgba(0,0,0,.65);color:#fff;font-size:13px;font-weight:600;cursor:pointer}
+        .absen-camnote{margin:8px 0 0;font-size:11px;color:#8a81a0;text-align:center}
+        .absen-busy{text-align:center;font-size:13px;color:#6b6480;padding:12px}
     </style>
 
     @php($open = $this->openSession())
@@ -200,10 +251,32 @@ new class extends Component
             <p class="absen-sub">Masuk sejak <strong>{{ $open->clock_in_at->format('H:i') }}</strong>.</p>
         @endif
 
+        <div class="absen-cam" id="absen-cam">
+            @if ($photo === '')
+                <label class="absen-shot" id="absen-shot-label">
+                    <span>&#128247;</span>
+                    <span>Ambil Foto Selfie</span>
+                    <input type="file" accept="image/*" capture="user" id="absen-file">
+                </label>
+                <div class="absen-busy" id="absen-busy" style="display:none">Memproses foto&hellip;</div>
+                <p class="absen-camnote">Foto wajib. Kameranya kebuka langsung, bukan ambil dari galeri.</p>
+            @else
+                <div class="absen-preview">
+                    <img src="{{ $photo }}" alt="Foto absen">
+                    <button type="button" class="absen-retake" wire:click="clearPhoto">Ulangi</button>
+                </div>
+            @endif
+        </div>
+
         <button class="absen-btn {{ $open ? 'btn-out' : 'btn-in' }}"
-                wire:click="submit" wire:loading.attr="disabled">
+                wire:click="submit" wire:loading.attr="disabled"
+                @disabled($photo === '')>
             <span wire:loading.remove wire:target="submit">
-                {{ $open ? 'Absen Pulang' : 'Absen Masuk' }}
+                @if ($photo === '')
+                    Ambil foto dulu
+                @else
+                    {{ $open ? 'Absen Pulang' : 'Absen Masuk' }}
+                @endif
             </span>
             <span wire:loading wire:target="submit">Menyimpan&hellip;</span>
         </button>
@@ -234,6 +307,7 @@ new class extends Component
                         <th>Masuk</th>
                         <th>Pulang</th>
                         <th>Durasi</th>
+                        <th>Foto</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -249,6 +323,18 @@ new class extends Component
                             </td>
                             <td>{{ $row->clock_out_at?->format('H:i') ?? '—' }}</td>
                             <td>{{ $menit === null ? '—' : intdiv($menit, 60).'j '.($menit % 60).'m' }}</td>
+                            <td>
+                                @if ($row->hasPhoto('in'))
+                                    <a href="{{ route('attendance.photo', [$row, 'in']) }}" target="_blank" rel="noopener">masuk</a>
+                                @endif
+                                @if ($row->hasPhoto('out'))
+                                    &middot;
+                                    <a href="{{ route('attendance.photo', [$row, 'out']) }}" target="_blank" rel="noopener">pulang</a>
+                                @endif
+                                @if (! $row->hasPhoto('in') && ! $row->hasPhoto('out'))
+                                    <span style="color:#8a81a0">—</span>
+                                @endif
+                            </td>
                         </tr>
                     @endforeach
                 </tbody>
@@ -259,22 +345,91 @@ new class extends Component
     <a href="{{ route('customer.logout') }}" class="absen-logout">Keluar dari akun</a>
 
     <script>
+        // Sisi panjang foto setelah diperkecil. 1280px bikin muka masih jelas
+        // kebaca tapi ukuran berkasnya tetap sekitar 300 KB.
+        const ABSEN_MAX_EDGE = 1280;
+        const ABSEN_QUALITY  = 0.85;
+
         document.addEventListener('livewire:initialized', () => {
             if (!navigator.geolocation) {
                 @this.call('setGeoDenied');
+            } else {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => @this.call(
+                        'setPosition',
+                        pos.coords.latitude,
+                        pos.coords.longitude,
+                        pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null,
+                    ),
+                    () => @this.call('setGeoDenied'),
+                    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+                );
+            }
+        });
+
+        // Pakai delegasi: input filenya hilang dan muncul lagi setiap Livewire
+        // menggambar ulang komponennya.
+        document.addEventListener('change', async (event) => {
+            if (event.target.id !== 'absen-file') {
                 return;
             }
 
-            navigator.geolocation.getCurrentPosition(
-                (pos) => @this.call(
-                    'setPosition',
-                    pos.coords.latitude,
-                    pos.coords.longitude,
-                    pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null,
-                ),
-                () => @this.call('setGeoDenied'),
-                { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
-            );
+            const file = event.target.files && event.target.files[0];
+            if (!file) {
+                return;
+            }
+
+            const label = document.getElementById('absen-shot-label');
+            const busy  = document.getElementById('absen-busy');
+            if (label) { label.style.display = 'none'; }
+            if (busy)  { busy.style.display = 'block'; }
+
+            try {
+                @this.call('setPhoto', await absenShrink(file));
+            } catch (e) {
+                if (label) { label.style.display = 'flex'; }
+                if (busy)  { busy.style.display = 'none'; }
+                alert('Foto gagal diproses, coba ambil ulang.');
+            }
         });
+
+        async function absenShrink(file) {
+            const bitmap = await absenDecode(file);
+            const scale  = Math.min(1, ABSEN_MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+
+            const canvas = document.createElement('canvas');
+            canvas.width  = Math.round(bitmap.width * scale);
+            canvas.height = Math.round(bitmap.height * scale);
+
+            const ctx = canvas.getContext('2d');
+            // Penghalusan kualitas tinggi supaya hasil perkecilannya tidak pecah.
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+            if (bitmap.close) { bitmap.close(); }
+
+            return canvas.toDataURL('image/jpeg', ABSEN_QUALITY);
+        }
+
+        // createImageBitmap menghormati orientasi EXIF, jadi foto dari kamera
+        // depan tidak kebalik. Kalau browsernya belum punya, jatuh ke <img>.
+        async function absenDecode(file) {
+            if (window.createImageBitmap) {
+                try {
+                    return await createImageBitmap(file, { imageOrientation: 'from-image' });
+                } catch (e) {
+                    // Lanjut ke cara cadangan di bawah.
+                }
+            }
+
+            return await new Promise((resolve, reject) => {
+                const url = URL.createObjectURL(file);
+                const img = new Image();
+                img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+                img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode gagal')); };
+                img.src = url;
+            });
+        }
     </script>
 </div>

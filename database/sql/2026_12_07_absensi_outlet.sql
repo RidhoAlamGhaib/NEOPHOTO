@@ -61,10 +61,12 @@ CREATE TABLE IF NOT EXISTS `attendances` (
   `clock_in_lat`       DECIMAL(10,7)    NULL,
   `clock_in_lng`       DECIMAL(10,7)    NULL,
   `clock_in_accuracy`  INT UNSIGNED     NULL,
+  `clock_in_photo_path` VARCHAR(255)    NULL,
   `clock_out_at`       TIMESTAMP        NULL DEFAULT NULL,
   `clock_out_lat`      DECIMAL(10,7)    NULL,
   `clock_out_lng`      DECIMAL(10,7)    NULL,
   `clock_out_accuracy` INT UNSIGNED     NULL,
+  `clock_out_photo_path` VARCHAR(255)   NULL,
   `late_minutes`       SMALLINT UNSIGNED NULL,
   `created_at`         TIMESTAMP        NULL DEFAULT NULL,
   `updated_at`         TIMESTAMP        NULL DEFAULT NULL,
@@ -83,9 +85,10 @@ CREATE TABLE IF NOT EXISTS `attendances` (
 SET @batch := (SELECT COALESCE(MAX(`batch`), 0) + 1 FROM `migrations`);
 
 INSERT IGNORE INTO `migrations` (`migration`, `batch`) VALUES
-  ('2026_12_07_220225_create_outlets_table',             @batch),
-  ('2026_12_07_220226_add_role_and_shift_to_users_table', @batch),
-  ('2026_12_07_220227_create_attendances_table',          @batch);
+  ('2026_12_07_220225_create_outlets_table',               @batch),
+  ('2026_12_07_220226_add_role_and_shift_to_users_table',   @batch),
+  ('2026_12_07_220227_create_attendances_table',            @batch),
+  ('2026_12_07_225222_add_photo_columns_to_attendances_table', @batch);
 
 -- ── 5. Bikin akun karyawan (opsional, bisa juga lewat dashboard) ───────────
 -- Lebih enak lewat /dashboard/absensi karena password otomatis di-hash.
@@ -100,7 +103,19 @@ INSERT IGNORE INTO `migrations` (`migration`, `batch`) VALUES
 --   ('Budi', 'budi@neophoto.id', '$2y$12$GANTI_DENGAN_HASH_BCRYPT',
 --    'Blok-M', 'karyawan', '09:00', 10, 1, NOW(), NOW());
 
--- ── 6. Cek hasilnya ────────────────────────────────────────────────────────
+-- ── 6. Folder foto absen ───────────────────────────────────────────────────
+-- Foto selfie disimpan di luar docroot, di storage/app/private/absen.
+-- Laravel bikin foldernya sendiri, asal `storage` bisa ditulis. Di Plesk,
+-- jalanin ini sekali dari terminal (ganti <domain>):
+--
+--   cd /var/www/vhosts/<domain>/httpdocs
+--   mkdir -p storage/app/private/absen
+--   chown -R :psacln storage
+--   chmod -R u+rwX,g+rwX storage
+--
+-- Ukurannya sekitar 140 KB per foto, jadi dua outlet kira-kira 0,8 GB setahun.
+
+-- ── 7. Cek hasilnya ────────────────────────────────────────────────────────
 -- SELECT * FROM `outlets`;
 -- SHOW COLUMNS FROM `users` LIKE 'role';
 -- SELECT `name`, `email`, `outlet`, `role`, `shift_start`, `is_active`

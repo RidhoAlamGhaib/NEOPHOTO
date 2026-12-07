@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Attendance;
+use App\Services\AttendancePhotoStorage;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -13,6 +15,32 @@ class AttendanceController extends Controller
     public function index(): View
     {
         return view('attendance.dashboard');
+    }
+
+    /**
+     * Tampilkan selfie absen. Foto ada di disk privat, jadi aksesnya dicek di
+     * sini: admin boleh melihat semua, karyawan hanya fotonya sendiri.
+     */
+    public function photo(
+        Request $request,
+        Attendance $attendance,
+        string $which,
+        AttendancePhotoStorage $photos,
+    ): Response {
+        $user = $request->user();
+        $isAdmin = in_array($user->outlet, ['admin', 'superadmin', 'marketing'], true);
+
+        abort_unless($isAdmin || $attendance->user_id === $user->id, 403);
+
+        $path = $attendance->photoPath($which);
+
+        abort_if($path === null || ! $photos->exists($path), 404);
+
+        return response((string) $photos->contents($path), 200, [
+            'Content-Type' => 'image/jpeg',
+            'Cache-Control' => 'private, max-age=3600',
+            'Content-Disposition' => 'inline; filename="absen-'.$attendance->id.'-'.$which.'.jpg"',
+        ]);
     }
 
     /**
@@ -57,8 +85,8 @@ class AttendanceController extends Controller
             fputcsv($handle, [
                 'Tanggal', 'Nama', 'Outlet',
                 'Jam Masuk', 'Jam Pulang', 'Lama Kerja (jam)', 'Telat (menit)',
-                'Lat Masuk', 'Lng Masuk', 'Akurasi Masuk (m)', 'Peta Masuk',
-                'Lat Pulang', 'Lng Pulang', 'Akurasi Pulang (m)', 'Peta Pulang',
+                'Lat Masuk', 'Lng Masuk', 'Akurasi Masuk (m)', 'Peta Masuk', 'Foto Masuk',
+                'Lat Pulang', 'Lng Pulang', 'Akurasi Pulang (m)', 'Peta Pulang', 'Foto Pulang',
             ]);
 
             $query->chunk(500, function ($rows) use ($handle): void {
@@ -77,10 +105,12 @@ class AttendanceController extends Controller
                         $row->clock_in_lng ?? '',
                         $row->clock_in_accuracy ?? '',
                         $row->mapsUrl('in') ?? '',
+                        $row->hasPhoto('in') ? route('attendance.photo', [$row, 'in']) : '',
                         $row->clock_out_lat ?? '',
                         $row->clock_out_lng ?? '',
                         $row->clock_out_accuracy ?? '',
                         $row->mapsUrl('out') ?? '',
+                        $row->hasPhoto('out') ? route('attendance.photo', [$row, 'out']) : '',
                     ]);
                 }
             });

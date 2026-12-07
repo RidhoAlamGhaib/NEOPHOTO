@@ -350,7 +350,7 @@ new class extends Component
                     <thead>
                         <tr>
                             <th>Tanggal</th><th>Nama</th><th>Outlet</th>
-                            <th>Masuk</th><th>Pulang</th><th>Durasi</th><th>Lokasi</th>
+                            <th>Masuk</th><th>Pulang</th><th>Durasi</th><th>Foto</th><th>Lokasi</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -371,6 +371,25 @@ new class extends Component
                                         ?? '—' }}
                                 </td>
                                 <td>{{ $menit === null ? '—' : intdiv($menit, 60).'j '.($menit % 60).'m' }}</td>
+                                <td class="text-nowrap">
+                                    @if ($row->hasPhoto('in'))
+                                        <a href="{{ route('attendance.photo', [$row, 'in']) }}" target="_blank" rel="noopener">
+                                            <img src="{{ route('attendance.photo', [$row, 'in']) }}" alt="Foto masuk"
+                                                 width="36" height="36" loading="lazy"
+                                                 style="object-fit:cover;border-radius:6px">
+                                        </a>
+                                    @endif
+                                    @if ($row->hasPhoto('out'))
+                                        <a href="{{ route('attendance.photo', [$row, 'out']) }}" target="_blank" rel="noopener">
+                                            <img src="{{ route('attendance.photo', [$row, 'out']) }}" alt="Foto pulang"
+                                                 width="36" height="36" loading="lazy"
+                                                 style="object-fit:cover;border-radius:6px">
+                                        </a>
+                                    @endif
+                                    @if (! $row->hasPhoto('in') && ! $row->hasPhoto('out'))
+                                        <span class="text-muted">&mdash;</span>
+                                    @endif
+                                </td>
                                 <td>
                                     @if ($row->mapsUrl('in'))
                                         <a href="{{ $row->mapsUrl('in') }}" target="_blank" rel="noopener">masuk</a>
@@ -385,7 +404,7 @@ new class extends Component
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="7" class="text-center text-muted">Belum ada absen di rentang ini.</td></tr>
+                            <tr><td colspan="8" class="text-center text-muted">Belum ada absen di rentang ini.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
