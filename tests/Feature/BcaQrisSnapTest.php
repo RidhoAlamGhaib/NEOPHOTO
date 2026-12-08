@@ -95,6 +95,7 @@ test('the BCA public key is read the way BCA hands it out', function () {
         'base64 only' => $b64,
         'one line with \\n' => str_replace("\n", '\n', trim($pem)),
         'in quotes' => '"'.$b64.'"',
+        'PEM on one line, no breaks' => '-----BEGIN PUBLIC KEY-----'.$b64.'-----END PUBLIC KEY-----',
     ];
     foreach ($forms as $form => $value) {
         config(['services.bca.public_key' => $value]);

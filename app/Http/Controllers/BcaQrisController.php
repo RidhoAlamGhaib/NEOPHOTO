@@ -57,11 +57,16 @@ class BcaQrisController extends Controller
             $pem = trim((string) file_get_contents($pem));
         }
         $pem = str_replace(['\r\n', '\n'], "\n", $pem);    // a .env value written on one line
-        if ($pem !== '' && ! str_contains($pem, '-----BEGIN')) {
-            $b64 = (string) preg_replace('/\s+/', '', $pem);
-            if (preg_match('#^[A-Za-z0-9+/]+=*$#', $b64)) {
-                $pem = "-----BEGIN PUBLIC KEY-----\n".chunk_split($b64, 64, "\n").'-----END PUBLIC KEY-----';
-            }
+        // Rebuild a clean PEM from the base64 part: also takes "-----BEGIN PUBLIC KEY-----MIIB...
+        // -----END PUBLIC KEY-----" written on one line, which OpenSSL refuses as it is.
+        $type = 'PUBLIC KEY';
+        $b64 = $pem;
+        if (preg_match('/-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----/s', $pem, $m)) {
+            [$type, $b64] = [$m[1], $m[2]];
+        }
+        $b64 = (string) preg_replace('/\s+/', '', $b64);
+        if ($b64 !== '' && preg_match('#^[A-Za-z0-9+/]+=*$#', $b64)) {
+            $pem = "-----BEGIN {$type}-----\n".chunk_split($b64, 64, "\n")."-----END {$type}-----";
         }
         $key = $pem !== '' ? openssl_pkey_get_public($pem) : false;
         if (! $key) {
