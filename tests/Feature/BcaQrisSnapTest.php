@@ -12,7 +12,8 @@ beforeEach(function () {
         'services.bca.client_id' => 'test-client-id',
         'services.bca.client_secret' => 'test-client-secret',
         'services.bca.public_key' => openssl_pkey_get_details($key)['key'],
-        'services.bca.partner_id' => '',
+        'services.bca.partner_id' => '0062',
+        'services.bca.channel_id' => '95251',
     ]);
 });
 
@@ -37,7 +38,7 @@ function bcaTokenHeaders(string $privatePem, string $clientKey = 'test-client-id
  * @param  array<string, mixed>  $body
  * @return array<string, string>
  */
-function bcaNotifyHeaders(string $token, array $body, string $externalId = '12345678901234567890123456789012', string $secret = 'test-client-secret'): array
+function bcaNotifyHeaders(string $token, array $body, string $externalId = '12345678901234567890123456789012', string $secret = 'test-client-secret', string $channel = '95251', string $partner = '0062'): array
 {
     $timestamp = bcaTimestamp();
     $stringToSign = 'POST:/openapi/v1.0/qr/qr-mpm-notify:'.$token.':'
@@ -47,9 +48,9 @@ function bcaNotifyHeaders(string $token, array $body, string $externalId = '1234
         'Authorization' => 'Bearer '.$token,
         'X-TIMESTAMP' => $timestamp,
         'X-SIGNATURE' => base64_encode(hash_hmac('sha512', $stringToSign, $secret, true)),
-        'X-PARTNER-ID' => 'BCA',
+        'X-PARTNER-ID' => $partner,
         'X-EXTERNAL-ID' => $externalId,
-        'CHANNEL-ID' => '95221',
+        'CHANNEL-ID' => $channel,
     ];
 }
 
@@ -155,6 +156,26 @@ test('a notification with a wrong signature or token is refused', function () {
         ->assertJson(['responseCode' => '4015201']);
 
     expect(DB::table('bca_qris_notifications')->count())->toBe(0);
+});
+
+test('a notification with a wrong CHANNEL-ID or X-PARTNER-ID is an unknown client', function () {
+    $token = $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey))
+        ->json('accessToken');
+    $body = bcaPaymentBody();
+
+    $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $body, bcaNotifyHeaders($token, $body, '11111111111111111111111111111111', channel: '99999'))
+        ->assertStatus(401)
+        ->assertJson(['responseCode' => '4015200', 'responseMessage' => 'Unauthorized. [Unknown client]']);
+
+    $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $body, bcaNotifyHeaders($token, $body, '22222222222222222222222222222222', partner: '9999'))
+        ->assertStatus(401)
+        ->assertJson(['responseCode' => '4015200', 'responseMessage' => 'Unauthorized. [Unknown client]']);
+
+    expect(DB::table('bca_qris_notifications')->count())->toBe(0);
+
+    $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $body, bcaNotifyHeaders($token, $body, '33333333333333333333333333333333'))
+        ->assertOk()
+        ->assertJson(['responseCode' => '2005200']);
 });
 
 test('the same X-EXTERNAL-ID twice in a day is a conflict', function () {
