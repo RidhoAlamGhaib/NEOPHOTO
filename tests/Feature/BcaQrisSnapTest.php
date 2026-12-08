@@ -103,6 +103,17 @@ test('the BCA public key is read the way BCA hands it out', function () {
             ->assertOk()->assertJsonPath('responseCode', '2007300');
     }
 
+    $dir = storage_path('app/bca-test');
+    @mkdir($dir, 0700, true);
+    file_put_contents($dir.'/bca_public.pem', $pem);
+    foreach ([$dir.'/bca_public.pem', 'storage/app/bca-test/bca_public.pem'] as $path) {
+        config(['services.bca.public_key' => $path]);
+        $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey))
+            ->assertOk()->assertJsonPath('responseCode', '2007300');
+    }
+    @unlink($dir.'/bca_public.pem');
+    @rmdir($dir);
+
     config(['services.bca.public_key' => '']);
     $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey))
         ->assertStatus(500)->assertJsonPath('responseMessage', 'General Error');

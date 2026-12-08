@@ -48,13 +48,18 @@ class BcaQrisController extends Controller
 
     /**
      * BCA's public key, as BCA hands it out: a PEM text (one line with \n is fine), just
-     * the base64 part ("MIIBIjANBg..."), or a path to a .pem file.
+     * the base64 part ("MIIBIjANBg..."), or a .pem file (absolute path, or relative to the
+     * project, e.g. storage/app/bca/bca_public.pem).
      */
     private static function bcaPublicKey(): \OpenSSLAsymmetricKey|false
     {
         $pem = trim((string) self::cfg('public_key'), " \t\n\r\0\x0B\"'");
-        if ($pem !== '' && ! str_contains($pem, '-----BEGIN') && is_file($pem)) {
-            $pem = trim((string) file_get_contents($pem));
+        if ($pem !== '' && ! str_contains($pem, '-----BEGIN')) {
+            // A file: absolute, or relative to the project (storage/app/bca/bca_public.pem).
+            $file = is_file($pem) ? $pem : (is_file(base_path($pem)) ? base_path($pem) : null);
+            if ($file !== null) {
+                $pem = trim((string) file_get_contents($file));
+            }
         }
         $pem = str_replace(['\r\n', '\n'], "\n", $pem);    // a .env value written on one line
         // Rebuild a clean PEM from the base64 part: also takes "-----BEGIN PUBLIC KEY-----MIIB...
