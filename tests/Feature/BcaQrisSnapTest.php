@@ -88,6 +88,25 @@ test('the access token endpoint refuses a bad signature or an unknown client', f
         ->assertJson(['responseCode' => '4017300']);
 });
 
+test('the BCA public key is read the way BCA hands it out', function () {
+    $pem = (string) config('services.bca.public_key');
+    $b64 = preg_replace('/-----[^-]+-----|\s+/', '', $pem);
+    $forms = [
+        'base64 only' => $b64,
+        'one line with \\n' => str_replace("\n", '\n', trim($pem)),
+        'in quotes' => '"'.$b64.'"',
+    ];
+    foreach ($forms as $form => $value) {
+        config(['services.bca.public_key' => $value]);
+        $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey))
+            ->assertOk()->assertJsonPath('responseCode', '2007300');
+    }
+
+    config(['services.bca.public_key' => '']);
+    $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey))
+        ->assertStatus(500)->assertJsonPath('responseMessage', 'General Error');
+});
+
 test('the access token endpoint needs the SNAP headers', function () {
     $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'])
         ->assertStatus(400)

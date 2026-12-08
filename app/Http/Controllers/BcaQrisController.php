@@ -46,16 +46,31 @@ class BcaQrisController extends Controller
         return config('services.bca.'.$key, $default);
     }
 
-    /** BCA's public key: a PEM string, or a path to a .pem file. */
+    /**
+     * BCA's public key, as BCA hands it out: a PEM text (one line with \n is fine), just
+     * the base64 part ("MIIBIjANBg..."), or a path to a .pem file.
+     */
     private static function bcaPublicKey(): \OpenSSLAsymmetricKey|false
     {
-        $pem = trim((string) self::cfg('public_key'));
+        $pem = trim((string) self::cfg('public_key'), " \t\n\r\0\x0B\"'");
         if ($pem !== '' && ! str_contains($pem, '-----BEGIN') && is_file($pem)) {
             $pem = trim((string) file_get_contents($pem));
         }
-        $pem = str_replace('\n', "\n", $pem);         // a .env value written on one line
+        $pem = str_replace(['\r\n', '\n'], "\n", $pem);    // a .env value written on one line
+        if ($pem !== '' && ! str_contains($pem, '-----BEGIN')) {
+            $b64 = (string) preg_replace('/\s+/', '', $pem);
+            if (preg_match('#^[A-Za-z0-9+/]+=*$#', $b64)) {
+                $pem = "-----BEGIN PUBLIC KEY-----\n".chunk_split($b64, 64, "\n").'-----END PUBLIC KEY-----';
+            }
+        }
+        $key = $pem !== '' ? openssl_pkey_get_public($pem) : false;
+        if (! $key) {
+            Log::error('[bca] public key: '.($pem === ''
+                ? 'BCA_SNAP_PUBLIC_KEY kosong'
+                : 'BCA_SNAP_PUBLIC_KEY tidak bisa dibaca sebagai public key (awalnya: '.Str::limit($pem, 30).')'));
+        }
 
-        return $pem !== '' ? openssl_pkey_get_public($pem) : false;
+        return $key;
     }
 
     private static function validTimestamp(string $ts): bool
@@ -125,7 +140,6 @@ class BcaQrisController extends Controller
         }
         $key = self::bcaPublicKey();
         if (! $key) {
-            Log::error('[bca] token: services.bca.public_key missing or not a valid PEM public key');
 
             return self::snap('500', self::TOKEN_SERVICE, '00', 'General Error');
         }
