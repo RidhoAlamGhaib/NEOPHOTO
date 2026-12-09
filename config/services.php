@@ -42,7 +42,8 @@ return [
         'client_id' => env('BCA_SNAP_CLIENT_ID', ''),
         'client_secret' => env('BCA_SNAP_CLIENT_SECRET', ''),
         'public_key' => env('BCA_SNAP_PUBLIC_KEY', ''),
-        'partner_id' => env('BCA_SNAP_PARTNER_ID', ''),
+        'partner_id' => env('BCA_SNAP_PARTNER_ID', ''),      // X-PARTNER-ID BCA sends (Group Code)
+        'channel_id' => env('BCA_SNAP_CHANNEL_ID', '95251'),  // CHANNEL-ID BCA sends
         'token_ttl' => (int) env('BCA_SNAP_TOKEN_TTL', 900),
         'timestamp_tolerance' => 600,
     ],

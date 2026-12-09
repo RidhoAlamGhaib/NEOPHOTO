@@ -46,16 +46,41 @@ class BcaQrisController extends Controller
         return config('services.bca.'.$key, $default);
     }
 
-    /** BCA's public key: a PEM string, or a path to a .pem file. */
+    /**
+     * BCA's public key, as BCA hands it out: a PEM text (one line with \n is fine), just
+     * the base64 part ("MIIBIjANBg..."), or a .pem file (absolute path, or relative to the
+     * project, e.g. storage/app/bca/bca_public.pem).
+     */
     private static function bcaPublicKey(): \OpenSSLAsymmetricKey|false
     {
-        $pem = trim((string) self::cfg('public_key'));
-        if ($pem !== '' && ! str_contains($pem, '-----BEGIN') && is_file($pem)) {
-            $pem = trim((string) file_get_contents($pem));
+        $pem = trim((string) self::cfg('public_key'), " \t\n\r\0\x0B\"'");
+        if ($pem !== '' && ! str_contains($pem, '-----BEGIN')) {
+            // A file: absolute, or relative to the project (storage/app/bca/bca_public.pem).
+            $file = is_file($pem) ? $pem : (is_file(base_path($pem)) ? base_path($pem) : null);
+            if ($file !== null) {
+                $pem = trim((string) file_get_contents($file));
+            }
         }
-        $pem = str_replace('\n', "\n", $pem);         // a .env value written on one line
+        $pem = str_replace(['\r\n', '\n'], "\n", $pem);    // a .env value written on one line
+        // Rebuild a clean PEM from the base64 part: also takes "-----BEGIN PUBLIC KEY-----MIIB...
+        // -----END PUBLIC KEY-----" written on one line, which OpenSSL refuses as it is.
+        $type = 'PUBLIC KEY';
+        $b64 = $pem;
+        if (preg_match('/-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----/s', $pem, $m)) {
+            [$type, $b64] = [$m[1], $m[2]];
+        }
+        $b64 = (string) preg_replace('/\s+/', '', $b64);
+        if ($b64 !== '' && preg_match('#^[A-Za-z0-9+/]+=*$#', $b64)) {
+            $pem = "-----BEGIN {$type}-----\n".chunk_split($b64, 64, "\n")."-----END {$type}-----";
+        }
+        $key = $pem !== '' ? openssl_pkey_get_public($pem) : false;
+        if (! $key) {
+            Log::error('[bca] public key: '.($pem === ''
+                ? 'BCA_SNAP_PUBLIC_KEY kosong'
+                : 'BCA_SNAP_PUBLIC_KEY tidak bisa dibaca sebagai public key (awalnya: '.Str::limit($pem, 30).')'));
+        }
 
-        return $pem !== '' ? openssl_pkey_get_public($pem) : false;
+        return $key;
     }
 
     private static function validTimestamp(string $ts): bool
@@ -125,7 +150,6 @@ class BcaQrisController extends Controller
         }
         $key = self::bcaPublicKey();
         if (! $key) {
-            Log::error('[bca] token: services.bca.public_key missing or not a valid PEM public key');
 
             return self::snap('500', self::TOKEN_SERVICE, '00', 'General Error');
         }
@@ -184,9 +208,18 @@ class BcaQrisController extends Controller
 
             return self::snap('401', $s, '00', 'Unauthorized. [Signature]');
         }
-        $partnerId = (string) self::cfg('partner_id');
-        if ($partnerId !== '' && ! hash_equals($partnerId, (string) $r->header('X-PARTNER-ID'))) {
-            return self::snap('401', $s, '00', 'Unauthorized. [Unknown partner]');
+        // CHANNEL-ID and X-PARTNER-ID BCA uses for this merchant (BCA's SIT: a wrong one of
+        // either is "Unauthorized. [Unknown client]").
+        $channelId = trim((string) self::cfg('channel_id'));
+        $partnerId = trim((string) self::cfg('partner_id'));
+        $gotChannel = (string) $r->header('CHANNEL-ID');
+        $gotPartner = (string) $r->header('X-PARTNER-ID');
+        if (($channelId !== '' && ! hash_equals($channelId, $gotChannel))
+            || ($partnerId !== '' && ! hash_equals($partnerId, $gotPartner))) {
+            Log::warning('[bca] notify: unknown client (CHANNEL-ID '.Str::limit($gotChannel, 20)
+                .', X-PARTNER-ID '.Str::limit($gotPartner, 20).')');
+
+            return self::snap('401', $s, '00', 'Unauthorized. [Unknown client]');
         }
         // X-EXTERNAL-ID is unique per day: a second request with the same one is a conflict.
         $extKey = 'bca:ext:'.Carbon::now('Asia/Jakarta')->format('Ymd').':'.$extId;
