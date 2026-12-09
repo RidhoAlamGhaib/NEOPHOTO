@@ -133,14 +133,14 @@ class BcaQrisController extends Controller
         $sig = (string) $r->header('X-SIGNATURE', '');
         foreach (['X-CLIENT-KEY' => $clientKey, 'X-TIMESTAMP' => $ts, 'X-SIGNATURE' => $sig] as $name => $v) {
             if ($v === '') {
-                return self::snap('400', self::TOKEN_SERVICE, '02', "Invalid Mandatory Field {$name}");
+                return self::snap('400', self::TOKEN_SERVICE, '02', "Invalid mandatory field [{$name}]");
             }
         }
         if (! self::validTimestamp($ts)) {
-            return self::snap('400', self::TOKEN_SERVICE, '01', 'Invalid Field Format X-TIMESTAMP');
+            return self::snap('400', self::TOKEN_SERVICE, '01', 'Invalid field format [X-TIMESTAMP]');
         }
         if ((string) $r->input('grantType', '') !== 'client_credentials') {
-            return self::snap('400', self::TOKEN_SERVICE, '01', 'Invalid Field Format grantType');
+            return self::snap('400', self::TOKEN_SERVICE, '01', 'Invalid field format [grantType]');
         }
         $clientId = (string) self::cfg('client_id');
         if ($clientId === '' || ! hash_equals($clientId, $clientKey)) {
@@ -177,7 +177,7 @@ class BcaQrisController extends Controller
         $auth = (string) $r->header('Authorization', '');
         $token = preg_match('/^Bearer\s+(\S+)$/i', $auth, $m) ? $m[1] : '';
         if ($token === '' || ! Cache::has('bca:token:'.hash('sha256', $token))) {
-            return self::snap('401', $s, '01', 'Invalid token (B2B)');
+            return self::snap('401', $s, '01', 'Invalid Token (B2B)');
         }
         $ts = (string) $r->header('X-TIMESTAMP', '');
         $sig = (string) $r->header('X-SIGNATURE', '');
@@ -190,7 +190,7 @@ class BcaQrisController extends Controller
             }
         }
         if (! self::validTimestamp($ts)) {
-            return self::snap('400', $s, '01', 'Invalid Field Format X-TIMESTAMP');
+            return self::snap('400', $s, '01', 'Invalid field format [X-TIMESTAMP]');
         }
         $secret = (string) self::cfg('client_secret');
         if ($secret === '') {

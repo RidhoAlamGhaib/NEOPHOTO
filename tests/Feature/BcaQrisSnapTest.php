@@ -153,7 +153,7 @@ test('a notification with a wrong signature or token is refused', function () {
 
     $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $body, bcaNotifyHeaders('not-a-token', $body))
         ->assertStatus(401)
-        ->assertJson(['responseCode' => '4015201']);
+        ->assertJson(['responseCode' => '4015201', 'responseMessage' => 'Invalid Token (B2B)']);
 
     expect(DB::table('bca_qris_notifications')->count())->toBe(0);
 });
