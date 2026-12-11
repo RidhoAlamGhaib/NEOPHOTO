@@ -250,8 +250,14 @@ class BcaQrisController extends Controller
             'updated_at' => $now,
         ];
         try {
-            $exists = DB::table('bca_qris_notifications')->where('partner_reference_no', $partnerRef)->exists();
-            if ($exists) {
+            $current = DB::table('bca_qris_notifications')->where('partner_reference_no', $partnerRef)->first();
+            if ($current) {
+                // A paid order stays paid: a later notification with another status (pending,
+                // failed, a resend in the wrong order) must not undo it; only a refund (04) may.
+                if ((string) $current->status === '00' && ! in_array($row['status'], ['00', '04'], true)) {
+                    Log::warning("[bca] notify {$partnerRef}: status {$row['status']} after 00 (paid) ignored");
+                    $row = ['payload' => $row['payload'], 'updated_at' => $now];
+                }
                 DB::table('bca_qris_notifications')->where('partner_reference_no', $partnerRef)->update($row);
             } else {
                 DB::table('bca_qris_notifications')->insert($row + [

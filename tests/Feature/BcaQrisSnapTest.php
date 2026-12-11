@@ -178,6 +178,24 @@ test('a notification with a wrong CHANNEL-ID or X-PARTNER-ID is an unknown clien
         ->assertJson(['responseCode' => '2005200']);
 });
 
+test('a paid order stays paid when a later notification has another status', function () {
+    $token = $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey))
+        ->json('accessToken');
+    $paid = bcaPaymentBody();
+    $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $paid, bcaNotifyHeaders($token, $paid, '44444444444444444444444444444444'))
+        ->assertOk();
+
+    $pending = array_merge($paid, ['latestTransactionStatus' => '03', 'transactionStatusDesc' => 'Pending']);
+    $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $pending, bcaNotifyHeaders($token, $pending, '55555555555555555555555555555555'))
+        ->assertOk()->assertJson(['responseCode' => '2005200']);
+    expect(DB::table('bca_qris_notifications')->value('status'))->toBe('00');
+
+    $refund = array_merge($paid, ['latestTransactionStatus' => '04', 'transactionStatusDesc' => 'Refunded']);
+    $this->postJson('/openapi/v1.0/qr/qr-mpm-notify', $refund, bcaNotifyHeaders($token, $refund, '66666666666666666666666666666666'))
+        ->assertOk();
+    expect(DB::table('bca_qris_notifications')->value('status'))->toBe('04');
+});
+
 test('the same X-EXTERNAL-ID twice in a day is a conflict', function () {
     $token = $this->postJson('/openapi/v1.0/access-token/b2b', ['grantType' => 'client_credentials'], bcaTokenHeaders($this->bcaPrivateKey))
         ->json('accessToken');
