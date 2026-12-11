@@ -3,8 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
-use App\Models\OrderItem;
 use App\Models\product;
+use App\Services\StoreCartDraft;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
@@ -22,9 +22,13 @@ class ProductController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index(string $id)
+    public function index(string $id, StoreCartDraft $cartDraft)
     {
         if (Auth::check()) {
+            if (! ctype_digit($id)) {
+                abort_unless($cartDraft->exists($id), 404);
+            }
+
             return view('checkout', [
                 'id' => $id,
                 'addon' => product::whereNot('type', 'addon')->get(),
@@ -61,16 +65,7 @@ class ProductController extends Controller
      */
     public function view(): View
     {
-        $order = Order::create([
-            'customer_id' => 1,
-            'order-UC' => 'ORD-'.strtoupper(uniqid()),
-        ]);
-
-        $orderItems = OrderItem::where('order_id', $order->id)->get();
-
         return view('app', [
-            'order' => $order,
-            'orderItems' => $orderItems,
             'products' => product::whereNot('type', 'addon')->get(),
         ]);
     }

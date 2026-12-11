@@ -2,17 +2,19 @@
 
 use Livewire\Component;
 use App\Models\Product;
-use App\Models\Order;
-use App\Models\OrderItem;
 use Carbon\Carbon;
+use App\Services\StoreCartDraft;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 
 new class extends Component
 {
     public $products;
-    public $order;
-    public $orderItems = [];
+    #[Locked]
+    public string $id;
+    #[Locked]
+    public array $orderItems = [];
 
     // ── HOLIDAY promo config (backend only, TIDAK bisa diubah dari FE) ─────────
     // TEST_MODE: true = paksa promo nyala (buat testing tengah malem dll)
@@ -47,7 +49,7 @@ new class extends Component
 
     public int $btsProductId = 1;
 
-    public function mount()
+    public function mount(): void
     {
         // Produk promo B1G1 dan BTS selalu ditampilkan lebih dulu.
         $this->products = Product::whereNot("type", "addon")
@@ -55,12 +57,8 @@ new class extends Component
             ->get()
             ->sortByDesc(fn ($p) => in_array($p->type, ['106', self::BTS_PRODUCT_TYPE], true))
             ->values();
-        $this->order = Order::latest()->first();
-
-        // ambil product_id saja supaya ringan
-        $this->orderItems = OrderItem::where('order_id', $this->order->id)
-            ->pluck('product_id')
-            ->toArray();
+        $this->id = $this->cartDraft()->create();
+        $this->refreshOrderItems();
 
         $this->checkHolidayActive();
     }
@@ -84,11 +82,17 @@ new class extends Component
     }
 
     private function refreshOrderItems()
-{
-    $this->orderItems = OrderItem::where('order_id', $this->order->id)
-        ->pluck('product_id')
-        ->toArray();
-}
+    {
+        $this->orderItems = collect($this->cartDraft()->get($this->id)['items'])
+            ->pluck('product_id')
+            ->all();
+    }
+
+    private function cartDraft(): StoreCartDraft
+    {
+        return app(StoreCartDraft::class);
+    }
+
     // Jumlah lembar standar per produk (config services.booth.default_prints): BigRoom = 2.
     private function basePrints(int $productId): int
     {
@@ -99,23 +103,10 @@ new class extends Component
     private function createProductLines(int $productId): void
     {
         if ($productId === self::B1G1_PRODUCT) {
-            // Baris High Angle (dibayar)
-            OrderItem::create([
-                'order_id'   => $this->order->id,
-                'product_id' => $productId,
-                'printType'  => self::B1G1_HIGHANGLE_PRINT_TYPE,
-                'printCount' => 1,
-            ]);
-
-            // Baris produk gratis sesuai pilihan dropdown
             $freeProduct = $this->selectedB1G1FreeProduct();
 
-            OrderItem::create([
-                'order_id'   => $this->order->id,
-                'product_id' => $productId,
-                'printType'  => (int) $freeProduct->type,
-                'printCount' => $this->basePrints((int) $freeProduct->id),
-            ]);
+            $this->cartDraft()->addItem($this->id, $productId, self::B1G1_HIGHANGLE_PRINT_TYPE, 1);
+            $this->cartDraft()->addItem($this->id, $productId, (int) $freeProduct->type, $this->basePrints((int) $freeProduct->id));
 
             return;
         }
@@ -129,38 +120,37 @@ new class extends Component
                 ]);
             }
 
-            OrderItem::create([
-                'order_id'   => $this->order->id,
-                'product_id' => $productId,
-                'printType'  => $selectedProduct->type,
-                'printCount' => $this->basePrints((int) $selectedProduct->id),
-            ]);
+            $this->cartDraft()->addItem(
+                $this->id,
+                $productId,
+                $selectedProduct->type,
+                $this->basePrints((int) $selectedProduct->id),
+            );
 
             return;
         }
 
         $type = $this->products->where('id', $productId)->first()->type;
 
-        OrderItem::create([
-            'order_id'   => $this->order->id,
-            'product_id' => $productId,
-            'printType'  => $type,
-            'printCount' => $this->basePrints($productId),
-        ]);
+        $this->cartDraft()->addItem($this->id, $productId, $type, $this->basePrints($productId));
     }
 
     // Hapus 1 unit produk. B1G1 kehapus sepasang (2 baris) sekaligus.
     private function removeProductUnit(int $productId): void
     {
         $perUnit = $productId === self::B1G1_PRODUCT ? self::B1G1_LINES_PER_UNIT : 1;
+        $cart = $this->cartDraft()->get($this->id);
+        $ids = collect($cart['items'])
+            ->filter(fn (array $item): bool => (int) $item['product_id'] === $productId)
+            ->keys()
+            ->reverse()
+            ->take($perUnit);
 
-        $ids = OrderItem::where('order_id', $this->order->id)
-            ->where('product_id', $productId)
-            ->orderByDesc('id')
-            ->limit($perUnit)
-            ->pluck('id');
+        foreach ($ids as $id) {
+            unset($cart['items'][$id]);
+        }
 
-        OrderItem::whereIn('id', $ids)->delete();
+        $this->cartDraft()->save($this->id, $cart);
     }
 
     /**
@@ -194,9 +184,9 @@ new class extends Component
             fn ($product) => [(string) $product->type => $product->name]
         );
 
-        return OrderItem::where('order_id', $this->order->id)
+        return $this->cartDraft()->order($this->id)->items
             ->where('product_id', $productId)
-            ->orderBy('id')
+            ->sortBy('id')
             ->pluck('printType')
             ->map(fn ($printType) => $productNamesByType[(string) $printType] ?? 'Produk pilihan')
             ->countBy()
@@ -212,10 +202,10 @@ new class extends Component
     {
         $btsProduct = $this->products->firstWhere('type', self::BTS_PRODUCT_TYPE);
         $lockedPrintType = $btsProduct
-            ? OrderItem::where('order_id', $this->order->id)
+            ? $this->cartDraft()->order($this->id)->items
                 ->where('product_id', $btsProduct->id)
-                ->latest('id')
-                ->value('printType')
+                ->sortByDesc('id')
+                ->first()?->printType
             : null;
 
         if ($lockedPrintType !== null) {
@@ -238,11 +228,11 @@ new class extends Component
      */
     private function selectedB1G1FreeProduct(): Product
     {
-        $lockedPrintType = OrderItem::where('order_id', $this->order->id)
+        $lockedPrintType = $this->cartDraft()->order($this->id)->items
             ->where('product_id', self::B1G1_PRODUCT)
             ->where('printType', '!=', self::B1G1_HIGHANGLE_PRINT_TYPE)
-            ->latest('id')
-            ->value('printType');
+            ->sortByDesc('id')
+            ->first()?->printType;
 
         if ($lockedPrintType !== null) {
             $lockedProduct = $this->b1g1FreeProducts()->firstWhere('type', (string) $lockedPrintType);
@@ -271,7 +261,7 @@ new class extends Component
             fn ($product) => [(int) $product->type => $product->name]
         );
 
-        return OrderItem::where('order_id', $this->order->id)
+        return $this->cartDraft()->order($this->id)->items
             ->where('product_id', self::B1G1_PRODUCT)
             ->where('printType', '!=', self::B1G1_HIGHANGLE_PRINT_TYPE)
             ->pluck('printType')
@@ -297,12 +287,13 @@ new class extends Component
         $productId = (int) $productId;
 
         if (in_array($productId, $this->orderItems)) {
-            // Cancel → hapus semua baris produk ini (semua pasangan untuk B1G1).
-            OrderItem::where('order_id', $this->order->id)
-                ->where('product_id', $productId)
-                ->delete();
-
-            $this->orderItems = array_values(array_diff($this->orderItems, [$productId]));
+            $cart = $this->cartDraft()->get($this->id);
+            $cart['items'] = array_filter(
+                $cart['items'],
+                fn (array $item): bool => (int) $item['product_id'] !== $productId,
+            );
+            $this->cartDraft()->save($this->id, $cart);
+            $this->refreshOrderItems();
 
             return;
         }
@@ -421,7 +412,7 @@ new class extends Component
 <container class="cart-sugar-bg d-flex flex-column text-center align-item-center justify-content-center " style="background:transparent;">
     @if ($orderItems)
     <div class="d-flex justify-content-end" style="position:sticky;top:0;">
-        <a href="/checkout/{{$order->id}}"  class="btn btn-primary mt-4 mx-4 fs-3 rounded-pill px-1 fw-bold border-4 " style="background-color: #4a90d9;border-color: #b0c4de;width:10rem;z-index:100">NEXT <i class="fa-solid text-white fa-right-long"></i></a>
+        <a href="/checkout/{{$id}}"  class="btn btn-primary mt-4 mx-4 fs-3 rounded-pill px-1 fw-bold border-4 " style="background-color: #4a90d9;border-color: #b0c4de;width:10rem;z-index:100">NEXT <i class="fa-solid text-white fa-right-long"></i></a>
     </div>
     @else
     @endif

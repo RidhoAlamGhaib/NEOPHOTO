@@ -7,10 +7,15 @@ use App\Models\customer;
 use App\Models\CustomerMembership;
 use App\Models\OrderItemAddon;
 use App\Models\Outlet;
+use App\Exceptions\TransactionCodeGenerationFailed;
 use App\Services\TransactionCodeGenerator;
+use App\Services\StoreCartDraft;
 use SweetAlert2\Laravel\Traits\WithSweetAlert;
 use SweetAlert2\Laravel\Swal;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Collection;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Validate;
 use Carbon\Carbon;
@@ -20,11 +25,11 @@ new class extends Component
     use WithSweetAlert;
 
     public $products;
-    public $order;
-    public $orderItem;
-    public $orderAddon;
     public $addon;
-    public $id;
+    #[Locked]
+    public string $id;
+    #[Locked]
+    public bool $isDraft = false;
 
     #[Validate('required|min:5')]
     public $name = '';
@@ -100,6 +105,25 @@ new class extends Component
     public bool $highAngleBundleApplied  = false;
 
     protected $listeners = ['regenerate' => 'puppet'];
+
+    #[Computed]
+    public function order(): Order
+    {
+        return $this->isDraft
+            ? $this->cartDraft()->order($this->id)
+            : Order::with(['items.product', 'items.addons.addon'])->findOrFail($this->id);
+    }
+
+    #[Computed]
+    public function orderAddons(): Collection
+    {
+        return $this->order->items->flatMap(fn (OrderItem $item) => $item->addons);
+    }
+
+    private function cartDraft(): StoreCartDraft
+    {
+        return app(StoreCartDraft::class);
+    }
 
     // ── B1G1: promo tidak boleh kena produk B1G1 (product 14) ──────────────────
     // Promo cuma boleh dipakai kalau ada produk lain selain B1G1, dan diskon
@@ -369,7 +393,7 @@ new class extends Component
             return;
         }
 
-        $items = OrderItem::where('order_id', $this->id)->get();
+        $items = $this->order->items;
 
         // ── 1) Frame 4 gaya 2 Lembar (product_id 1) → Rp 45.000 ────────────────
         $frameItems     = $items->where('product_id', self::MERDEKA_FRAME_PRODUCT);
@@ -380,17 +404,16 @@ new class extends Component
 
         // ── 2) Extra Print 17rb, HANYA yg nempel di item High Angle (id 4) ─────
         $highAngleIds  = $items->where('product_id', self::MERDEKA_HIGHANGLE_PRODUCT)->pluck('id');
-        $printAddons   = OrderItemAddon::whereIn('order_item_id', $highAngleIds)
-            ->where('addon_id', self::MERDEKA_EXTRA_PRINT_ADDON)
-            ->get();
+        $printAddons = $items->whereIn('id', $highAngleIds)
+            ->flatMap(fn (OrderItem $item) => $item->addons)
+            ->where('addon_id', self::MERDEKA_EXTRA_PRINT_ADDON);
         $printQty         = (int) $printAddons->sum('qty');
         $printNormalPrice = (float) (Product::find(self::MERDEKA_EXTRA_PRINT_ADDON)->price ?? 0);
         $printDiscount    = $printQty * max(0, $printNormalPrice - self::MERDEKA_EXTRA_PRINT_PRICE);
 
         // ── 3) Keychain: 2 pcs = Rp 8.000 (ganjil sisanya harga normal) ────────
-        $keyAddons = OrderItemAddon::whereIn('order_item_id', $items->pluck('id'))
-            ->where('addon_id', self::MERDEKA_KEYCHAIN_ADDON)
-            ->get();
+        $keyAddons = $this->orderAddons
+            ->where('addon_id', self::MERDEKA_KEYCHAIN_ADDON);
         $keyQty         = (int) $keyAddons->sum('qty');
         $keyNormalPrice = (float) (Product::find(self::MERDEKA_KEYCHAIN_ADDON)->price ?? 0);
         $keyNormalTotal = $keyQty * $keyNormalPrice;
@@ -571,7 +594,7 @@ new class extends Component
             return false;
         }
 
-        $items = OrderItem::where('order_id', $this->id)->get();
+        $items = $this->order->items;
 
         // 1) Item High Angle
         $hasHighAngle = $items->contains(fn($it) => (int) $it->product_id === self::HIGHANGLE_BUNDLE_HIGHANGLE);
@@ -579,12 +602,13 @@ new class extends Component
         // 2) Item Standar 2 Lembar + Extra Print Standar (addon 6) nempel di item itu
         $standarIds    = $items->where('product_id', self::HIGHANGLE_BUNDLE_STANDAR)->pluck('id');
         $hasExtraPrint = $standarIds->isNotEmpty()
-            && (int) OrderItemAddon::whereIn('order_item_id', $standarIds)
+            && (int) $items->whereIn('id', $standarIds)
+                ->flatMap(fn (OrderItem $item) => $item->addons)
                 ->where('addon_id', self::HIGHANGLE_BUNDLE_EXTRA_PRINT)
                 ->sum('qty') > 0;
 
         // 3) Keychain (addon 8) di order manapun
-        $hasKeychain = (int) OrderItemAddon::whereIn('order_item_id', $items->pluck('id'))
+        $hasKeychain = (int) $this->orderAddons
             ->where('addon_id', self::HIGHANGLE_BUNDLE_KEYCHAIN)
             ->sum('qty') > 0;
 
@@ -626,17 +650,25 @@ new class extends Component
         $this->refreshData();
     }
 
-    public function addcustomer($orderId)
+    public function addcustomer(): void
     {
+        $orderId = $this->id;
+
         $this->isProcessing = true;
         $this->paymentFailed = false;
 
         // Pastiin diskon MERDEKA fresh sebelum disimpen ke order
         $this->recomputeMerdekaDiscount();
 
-        // Abort the payment if no transaction codes could be generated.
-        // Never mark an order as paid without a code — the cashier can retry.
-        if (! $this->puppet($orderId)) {
+        if ($this->order->items->isEmpty()) {
+            $this->isProcessing = false;
+            $this->paymentFailed = true;
+            $this->addError('payment', 'Tambahkan minimal satu produk sebelum menyelesaikan pembayaran.');
+            return;
+        }
+
+        // Existing persisted checkouts issue their codes before customer records are written.
+        if (! $this->isDraft && ! $this->puppet((int) $orderId)) {
             $this->isProcessing = false;
             $this->paymentFailed = true;
             $this->addError('payment', 'Kode transaksi tidak dapat dibuat sekarang. Coba lagi sebentar lagi.');
@@ -654,25 +686,51 @@ new class extends Component
             return;
         }
 
-        DB::transaction(function () use ($membership, $phone, $orderId): void {
-            if ($membership) {
-                $customerId = $membership->customer_id;
-            } else {
-                $customerId = customer::create([
-                    ...$this->only(['name', 'email', 'instagram']),
-                    'telp' => $phone,
-                ])->id;
-            }
+        try {
+            $order = DB::transaction(function () use ($membership, $phone, $orderId): Order {
+                if ($membership) {
+                    $customerId = $membership->customer_id;
+                } else {
+                    $customerId = customer::create([
+                        ...$this->only(['name', 'email', 'instagram']),
+                        'telp' => $phone,
+                    ])->id;
+                }
 
-            Order::findOrFail($orderId)->update([
-                'customer_id' => $customerId,
-                'status'      => 'paid',
-                'apprcode'    => $this->appr,
-                'total'       => max(0, $this->total - ($this->coupon->diskon ?? 0)),
-                'promo_id'    => ($this->coupon->id ?? 0),
-                'outlet'      => $this->kasirOutlet(),
-            ]);
-        });
+                if ($this->isDraft) {
+                    $order = $this->cartDraft()->persist($this->id, (int) $customerId);
+
+                    // Keep the draft and order writes atomic if a code cannot be issued.
+                    if (! $this->puppet((int) $order->id)) {
+                        throw new TransactionCodeGenerationFailed;
+                    }
+                } else {
+                    $order = Order::findOrFail($orderId);
+                }
+
+                $order->update([
+                    'customer_id' => $customerId,
+                    'status'      => 'paid',
+                    'apprcode'    => $this->appr,
+                    'total'       => max(0, $this->total - ($this->coupon->diskon ?? 0)),
+                    'promo_id'    => ($this->coupon->id ?? 0),
+                    'outlet'      => $this->kasirOutlet(),
+                ]);
+
+                return $order;
+            });
+        } catch (TransactionCodeGenerationFailed) {
+            $this->isProcessing = false;
+            $this->paymentFailed = true;
+            $this->addError('payment', 'Kode transaksi tidak dapat dibuat sekarang. Coba lagi sebentar lagi.');
+            return;
+        }
+
+        if ($this->isDraft) {
+            $this->cartDraft()->forget($this->id);
+            $this->id = (string) $order->id;
+            $this->isDraft = false;
+        }
 
         $this->isProcessing = false;
         $this->refreshData();
@@ -716,7 +774,7 @@ new class extends Component
         return true;
     }
 
-    public function mount($id)
+    public function mount(string $id): void
     {
         if (auth()->user()->outlet == "superadmin") {
             $this->name = "Test";
@@ -724,22 +782,15 @@ new class extends Component
             $this->telp = 123123;
         }
         $this->id    = $id;
-        $this->order = Order::with(['items.product', 'items.addons.addon'])->find($id);
+        $this->isDraft = $this->cartDraft()->exists($id);
         $this->appr  = $this->order->apprcode;
 
         // Wipe any leftover addons from a previous session (page refresh handling).
         // Only do this if the order hasn't been paid yet — never touch completed orders.
-        $this->resetOrderAddons();
-
-        // Reload after wipe so the rest of mount() sees a clean slate
-        $this->order = Order::with(['items.product', 'items.addons.addon'])->find($id);
-
-        $this->orderItem = OrderItem::where('order_id', $this->id)->get();
-
-        $this->orderAddon = OrderItemAddon::whereIn(
-            'order_item_id',
-            $this->orderItem->pluck('id')
-        )->get();
+        if (! $this->isDraft) {
+            $this->resetOrderAddons();
+            unset($this->order);
+        }
 
         // Run initial HOLIDAY + MERDEKA + Double Experience + Halloween + High Angle Bundling check
         $this->checkHolidayEligibility();
@@ -752,7 +803,7 @@ new class extends Component
     private function resetOrderAddons(): void
     {
         // Safety: never touch orders that are already paid
-        if (!$this->order || $this->order->status === 'paid') {
+        if ($this->isDraft || $this->order->status === 'paid') {
             return;
         }
 
@@ -786,6 +837,15 @@ new class extends Component
 
     public function addAddon($orderItemId, $addonId)
     {
+        if ($this->isDraft) {
+            $this->cartDraft()->updateAddon($this->id, (int) $orderItemId, (int) $addonId, 1);
+            $this->refreshData();
+            $this->recomputeMerdekaDiscount();
+            $this->checkHighAngleBundleEligibility();
+
+            return;
+        }
+
         $orderItem = OrderItem::find($orderItemId);
         $addon     = OrderItemAddon::where('order_item_id', $orderItemId)
             ->where('addon_id', $addonId)
@@ -820,17 +880,10 @@ new class extends Component
         $this->refreshData();
     }
 
-    public function refreshData()
+    public function refreshData(): void
     {
-        $this->order     = Order::with('items.product')->find($this->id);
-        $this->orderItem = OrderItem::where('order_id', $this->id)->get();
-
-        $this->orderAddon = OrderItemAddon::whereIn(
-            'order_item_id',
-            $this->orderItem->pluck('id')
-        )->get();
-
-        $this->appr = Order::find($this->id)->apprcode;
+        unset($this->order, $this->orderAddons);
+        $this->appr = $this->order->apprcode;
     }
 
     public function getTotalProperty()
@@ -839,7 +892,7 @@ new class extends Component
             fn ($item) => $this->priceForOrderItem($item)
         );
 
-        $addonTotal = $this->orderAddon->sum(function ($addon) {
+        $addonTotal = $this->orderAddons->sum(function (OrderItemAddon $addon): float {
             $product = Product::find($addon->addon_id);
             return $product->price * $addon->qty;
         });
@@ -849,6 +902,15 @@ new class extends Component
 
     public function increaseAddon($orderItemId, $addonId)
     {
+        if ($this->isDraft) {
+            $this->cartDraft()->updateAddon($this->id, (int) $orderItemId, (int) $addonId, 1);
+            $this->refreshData();
+            $this->recomputeMerdekaDiscount();
+            $this->checkHighAngleBundleEligibility();
+
+            return;
+        }
+
         $orderItem = OrderItem::find($orderItemId);
         $addon     = OrderItemAddon::firstOrCreate(
             ['order_item_id' => $orderItemId, 'addon_id' => $addonId],
@@ -870,9 +932,9 @@ new class extends Component
 
     public function getAddonQty($orderItemId, $addonId)
     {
-        $addon = $this->orderAddon
-            ->where('order_item_id', $orderItemId)
-            ->where('addon_id', $addonId)
+        $addon = $this->orderAddons
+            ->where('order_item_id', (int) $orderItemId)
+            ->where('addon_id', (int) $addonId)
             ->first();
 
         return $addon ? $addon->qty : 0;
@@ -880,6 +942,15 @@ new class extends Component
 
     public function decreaseAddon($orderItemId, $addonId)
     {
+        if ($this->isDraft) {
+            $this->cartDraft()->updateAddon($this->id, (int) $orderItemId, (int) $addonId, -1);
+            $this->refreshData();
+            $this->recomputeMerdekaDiscount();
+            $this->checkHighAngleBundleEligibility();
+
+            return;
+        }
+
         $orderItem = OrderItem::find($orderItemId);
         $addon     = OrderItemAddon::where('order_item_id', $orderItemId)
             ->where('addon_id', $addonId)
@@ -932,7 +1003,7 @@ new class extends Component
     <form
         class="text-center text-white needs-validation"
         style="background:transparent"
-        wire:submit.prevent="addcustomer({{ $order->id }})"
+        wire:submit.prevent="addcustomer"
     >
         <div class="d-flex justify-content-start" style="position:sticky;top:0;">
             <a href="/store" class="btn btn-primary mt-4 mx-4 fs-3 rounded-pill px-1 fw-bold border-4"
@@ -1085,7 +1156,7 @@ new class extends Component
 
                 <div class="container">
                     <div class="accordion accordion-flush" id="accordionFlushExample">
-                        @foreach ($order->items as $item)
+                        @foreach ($this->order->items as $item)
                             <div class="accordion-item">
                                 <h2 class="accordion-header">
                                     <button style="background-color:#fab7be"
@@ -1235,7 +1306,7 @@ new class extends Component
                                                 <div>{{ $errors->first('payment') ?: 'Pembayaran gagal. Silakan coba lagi.' }}</div>
                                                 <button type="button"
                                                         class="btn btn-danger btn-sm mt-2"
-                                                        wire:click="addcustomer({{ $order->id }})"
+                                                        wire:click="addcustomer"
                                                         wire:loading.attr="disabled"
                                                         wire:target="addcustomer">
                                                     <span wire:loading wire:target="addcustomer" class="spinner-border spinner-border-sm me-1"></span>
@@ -1306,7 +1377,7 @@ new class extends Component
                                         {{-- Items --}}
                                         @php $total = 0; @endphp
 
-                                        @foreach ($order->items as $item)
+                                        @foreach ($this->order->items as $item)
                                             @php
                                                 $isB1G1      = ((int) $item->product_id === 14);
                                                 $isB1G1Bonus = $this->isB1G1FreeLine($item);
