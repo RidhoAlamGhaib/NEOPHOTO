@@ -229,8 +229,12 @@ class FrameCatalog
     {
         $frames = [];
         foreach ($items as $item) {
-            $name = (string) ($item['name'] ?? '');
-            if (! preg_match('/\.(png|jpe?g|webp)$/i', $name) || str_starts_with($name, '_')) {
+            $name = trim((string) ($item['name'] ?? ''));
+            // Drive's file type decides, not the name: a copy named "Salinan X" (no ".png")
+            // is still a frame.
+            $mime = (string) ($item['mimeType'] ?? '');
+            $isImage = $mime !== '' ? str_starts_with($mime, 'image/') : (bool) preg_match('/\.(png|jpe?g|webp)$/i', $name);
+            if (! $isImage || $name === '' || str_starts_with($name, '_')) {
                 continue;
             }
             $id = (string) ($item['id'] ?? '');
@@ -240,7 +244,7 @@ class FrameCatalog
             $created = (string) ($item['createdTime'] ?? '');
             $frames[] = [
                 'id' => $id,
-                'name' => $this->label((string) preg_replace('/\.[^.]+$/', '', $name)),
+                'name' => $this->label((string) preg_replace('/\.(png|jpe?g|webp|gif|heic)$/i', '', $name)),
                 // Google's image server directly (no redirect), sized for the grid.
                 'image' => 'https://lh3.googleusercontent.com/d/'.$id.'=w480',
                 'srcset' => 'https://lh3.googleusercontent.com/d/'.$id.'=w360 360w, '

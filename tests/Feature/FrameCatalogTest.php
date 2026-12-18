@@ -46,6 +46,8 @@ function driveFake(?object $state = null): void
             ],
             str_contains($query['q'] ?? '', "'FOLDER1010001'") => [
                 ['id' => 'FILEPUTIH0001', 'name' => 'putih_polos.png', 'mimeType' => 'image/png', 'createdTime' => $old],
+                ['id' => 'FILESALINAN01', 'name' => 'Salinan ART BLUE_4 CUT BASIC', 'mimeType' => 'image/png', 'createdTime' => $old],
+                ['id' => 'FILEPDFNAMA01', 'name' => 'brosur.png', 'mimeType' => 'application/pdf', 'createdTime' => $old],
             ],
             str_contains($query['q'] ?? '', "'FOLDERNATAL01'") => [
                 ['id' => 'FILEPOHON0001', 'name' => 'pohon.png', 'mimeType' => 'image/png', 'createdTime' => $old],
@@ -64,7 +66,7 @@ test('the frame catalog shows one section per drive folder, titled with the prod
 
     $this->get(route('frames'))
         ->assertOk()
-        ->assertSeeText('5 frame siap dipakai')
+        ->assertSeeText('6 frame siap dipakai')
         ->assertSeeTextInOrder(['Standar 2 Lembar', 'Putih polos', 'High Angle · YearBook', 'Santa merah', 'Kado biru', 'Natal 2026', 'Pohon', 'Lainnya', 'Bebas'])
         ->assertSeeText('BARU')
         ->assertSee('https://lh3.googleusercontent.com/d/FILESANTA0001=w480', false)
@@ -72,6 +74,15 @@ test('the frame catalog shows one section per drive folder, titled with the prod
         ->assertDontSeeText('Extra Print')
         ->assertDontSeeText('Catatan')
         ->assertDontSeeText('Rahasia');
+});
+
+test('the file type from Drive decides what is a frame, not the file name', function () {
+    driveFake();
+
+    $this->get(route('frames'))
+        ->assertOk()
+        ->assertSee('https://lh3.googleusercontent.com/d/FILESALINAN01=w480', false)
+        ->assertDontSee('FILEPDFNAMA01', false);
 });
 
 test('inactive products are left out of the section title', function () {
@@ -179,7 +190,7 @@ test('a working check refreshes the catalog right away', function () {
     $this->get(route('frames'))->assertSeeText('Katalog frame sedang diperbarui');
 
     $state->down = false;
-    $this->get(route('frames.check'))->assertOk()->assertSeeText('Beres')->assertSeeText('5 frame');
+    $this->get(route('frames.check'))->assertOk()->assertSeeText('Beres')->assertSeeText('6 frame');
     $this->get(route('frames'))->assertSeeText('Santa merah');
 });
 
