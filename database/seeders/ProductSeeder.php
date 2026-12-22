@@ -2,11 +2,7 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
-use App\Models\product;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
+use App\Models\Product;
 use Illuminate\Database\Seeder;
 
 class ProductSeeder extends Seeder
@@ -16,31 +12,31 @@ class ProductSeeder extends Seeder
      */
     public function run(): void
     {
-         $data = [[
+        $data = [[
             'name' => 'Standar 2 Lembar',
             'type' => '104',
             'price' => '50000',
             'description' => 'For the both of us',
             'img' => '2lmbrS.png',
-        ],[
+        ], [
             'name' => 'Standar 4 Foto',
             'type' => '103',
             'price' => '45000',
             'description' => 'Closer than ever',
             'img' => '4Foto.png',
-        ],[
+        ], [
             'name' => 'Standar 6 Foto',
             'type' => '105',
             'price' => '45000',
             'description' => 'The more the better',
             'img' => '6Foto.png',
-        ],[
+        ], [
             'name' => 'High Angle',
             'type' => '104',
             'price' => '60000',
             'description' => 'A view from above',
             'img' => 'High-Angle.png',
-            ],
+        ],
             [
                 'name' => 'YearBook',
                 'type' => '104',
@@ -83,7 +79,7 @@ class ProductSeeder extends Seeder
                 'description' => '',
                 'img' => '',
             ],
-            ];
-        product::insert($data);
+        ];
+        Product::insert($data);
     }
 }

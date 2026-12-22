@@ -3,7 +3,7 @@
 use App\Models\customer;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\product;
+use App\Models\Product;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -15,8 +15,8 @@ beforeEach(function () {
         $table->unsignedInteger('printCount')->nullable();
     });
 
-    product::create(['id' => 1, 'name' => 'Standar 2 Lembar', 'type' => '101', 'price' => '50000']);
-    product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
+    Product::create(['id' => 1, 'name' => 'Standar 2 Lembar', 'type' => '101', 'price' => '50000']);
+    Product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
 
     $customer = customer::create(['name' => 'Code Test', 'telp' => '08123456789']);
 

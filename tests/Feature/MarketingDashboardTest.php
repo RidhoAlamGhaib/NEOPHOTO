@@ -3,7 +3,7 @@
 use App\Models\customer;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\product;
+use App\Models\Product;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -46,9 +46,9 @@ test('users with the marketing outlet see non-monetary purchase insights', funct
     $user = User::factory()->create(['outlet' => 'marketing']);
     $firstVisitor = customer::create(['name' => 'First visitor', 'telp' => '0811111111']);
     $secondVisitor = customer::create(['name' => 'Second visitor', 'telp' => '0822222222']);
-    $portrait = product::create(['name' => 'Portrait Print', 'type' => 'print', 'price' => '100']);
-    $classic = product::create(['name' => 'Classic Strip', 'type' => 'print', 'price' => '100']);
-    $b1g1 = product::create(['id' => 14, 'name' => 'B1G1 Halloween', 'type' => '106', 'price' => '100']);
+    $portrait = Product::create(['name' => 'Portrait Print', 'type' => 'print', 'price' => '100']);
+    $classic = Product::create(['name' => 'Classic Strip', 'type' => 'print', 'price' => '100']);
+    $b1g1 = Product::create(['id' => 14, 'name' => 'B1G1 Halloween', 'type' => '106', 'price' => '100']);
 
     $peakOrderOne = Order::create([
         'customer_id' => $firstVisitor->id,
@@ -170,7 +170,7 @@ test('marketing period selection limits the displayed statistics', function () {
 
     $user = User::factory()->create(['outlet' => 'marketing']);
     $visitor = customer::create(['name' => 'Daily visitor', 'telp' => '0833333333']);
-    $product = product::create(['name' => 'Daily Print', 'type' => 'print', 'price' => '100']);
+    $product = Product::create(['name' => 'Daily Print', 'type' => 'print', 'price' => '100']);
 
     $todayOrder = Order::create([
         'customer_id' => $visitor->id,
@@ -286,7 +286,7 @@ test('outlet selection filters statistics and only offers eligible user outlets'
 
     $blokMCustomer = customer::create(['name' => 'Blok M visitor', 'telp' => '0844444444']);
     $kokasCustomer = customer::create(['name' => 'Kokas visitor', 'telp' => '0855555555']);
-    $product = product::create(['name' => 'Outlet Print', 'type' => 'print', 'price' => '100']);
+    $product = Product::create(['name' => 'Outlet Print', 'type' => 'print', 'price' => '100']);
 
     $blokMOrder = Order::create([
         'customer_id' => $blokMCustomer->id,
@@ -393,9 +393,9 @@ test('marketing sees the top frames and layouts picked on the booths', function 
 
     $user = User::factory()->create(['outlet' => 'marketing']);
     $visitor = customer::create(['name' => 'Booth visitor', 'telp' => '0844444444']);
-    $six = product::create(['name' => 'Standar 6 Foto', 'type' => '105', 'price' => '100']);
-    product::create(['name' => 'BIGROOM 6 Photos', 'type' => '105', 'price' => '100']);
-    product::create(['name' => 'Standar 4 Foto', 'type' => '103', 'price' => '100']);
+    $six = Product::create(['name' => 'Standar 6 Foto', 'type' => '105', 'price' => '100']);
+    Product::create(['name' => 'BIGROOM 6 Photos', 'type' => '105', 'price' => '100']);
+    Product::create(['name' => 'Standar 4 Foto', 'type' => '103', 'price' => '100']);
 
     $coupon = function (string $frame, string $layout, string $doneAt, string $outlet = 'Blok-M') use ($visitor, $six) {
         $order = Order::create(['customer_id' => $visitor->id, 'order-UC' => 'c-'.uniqid(), 'status' => 'paid',

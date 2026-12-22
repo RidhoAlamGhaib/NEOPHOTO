@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
-use App\Models\product;
+use App\Models\Product;
 use App\Services\StoreCartDraft;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
@@ -31,7 +31,7 @@ class ProductController extends Controller
 
             return view('checkout', [
                 'id' => $id,
-                'addon' => product::whereNot('type', 'addon')->get(),
+                'addon' => Product::whereNot('type', 'addon')->get(),
             ]);
         } else {
             return redirect('/login');
@@ -44,7 +44,7 @@ class ProductController extends Controller
         if (Auth::check()) {
             return view('test', [
                 'id' => $id,
-                'addon' => product::whereNot('type', 'addon')->get(),
+                'addon' => Product::whereNot('type', 'addon')->get(),
             ]);
         } else {
             return redirect('/login');
@@ -66,7 +66,7 @@ class ProductController extends Controller
     public function view(): View
     {
         return view('app', [
-            'products' => product::whereNot('type', 'addon')->get(),
+            'products' => Product::whereNot('type', 'addon')->get(),
         ]);
     }
 

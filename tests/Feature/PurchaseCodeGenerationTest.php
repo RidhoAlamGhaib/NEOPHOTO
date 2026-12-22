@@ -3,7 +3,7 @@
 use App\Models\customer;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\product;
+use App\Models\Product;
 use App\Services\TransactionCodeGenerator;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Http;
@@ -23,8 +23,8 @@ test('purchase generates codes for every selected product', function () {
         'customer_id' => $customer->id,
         'order-UC' => 'purchase-test',
     ]);
-    $firstProduct = product::create(['name' => 'First print', 'type' => '101', 'price' => '0']);
-    $secondProduct = product::create(['name' => 'Second print', 'type' => '103', 'price' => '0']);
+    $firstProduct = Product::create(['name' => 'First print', 'type' => '101', 'price' => '0']);
+    $secondProduct = Product::create(['name' => 'Second print', 'type' => '103', 'price' => '0']);
     $firstItem = OrderItem::create([
         'order_id' => $order->id,
         'product_id' => $firstProduct->id,
@@ -60,8 +60,8 @@ test('purchase assigns ID and Visa codes per item in a mixed order', function ()
         'customer_id' => $customer->id,
         'order-UC' => 'mixed-purchase-test',
     ]);
-    $idVisaProduct = product::create(['name' => 'ID Visa', 'type' => '111', 'price' => '0']);
-    $printProduct = product::create(['name' => 'Standard print', 'type' => '101', 'price' => '0']);
+    $idVisaProduct = Product::create(['name' => 'ID Visa', 'type' => '111', 'price' => '0']);
+    $printProduct = Product::create(['name' => 'Standard print', 'type' => '101', 'price' => '0']);
     $idVisaItem = OrderItem::create([
         'order_id' => $order->id,
         'product_id' => $idVisaProduct->id,
@@ -93,8 +93,8 @@ test('purchase does not succeed when a selected product has no generated code', 
         'customer_id' => $customer->id,
         'order-UC' => 'incomplete-purchase-test',
     ]);
-    $firstProduct = product::create(['name' => 'First print', 'type' => '101', 'price' => '0']);
-    $secondProduct = product::create(['name' => 'Second print', 'type' => '103', 'price' => '0']);
+    $firstProduct = Product::create(['name' => 'First print', 'type' => '101', 'price' => '0']);
+    $secondProduct = Product::create(['name' => 'Second print', 'type' => '103', 'price' => '0']);
     $firstItem = OrderItem::create([
         'order_id' => $order->id,
         'product_id' => $firstProduct->id,

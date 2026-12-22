@@ -1,6 +1,6 @@
 <?php
 
-use App\Models\product;
+use App\Models\Product;
 use App\Models\User;
 use App\Services\StoreCartDraft;
 use Illuminate\Database\Schema\Blueprint;
@@ -17,11 +17,11 @@ beforeEach(function () {
         $table->unsignedInteger('printCount')->nullable();
     });
 
-    product::create(['id' => 1, 'name' => 'Standar 2 Lembar', 'type' => '101', 'price' => '50000']);
-    product::create(['id' => 2, 'name' => 'Standar 4 Foto', 'type' => '103', 'price' => '45000']);
-    product::create(['id' => 3, 'name' => 'Standar 6 Foto', 'type' => '105', 'price' => '45000']);
-    product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
-    product::create(['id' => 14, 'name' => 'B1G1 HALLOWEEN', 'type' => '106', 'price' => '60000']);
+    Product::create(['id' => 1, 'name' => 'Standar 2 Lembar', 'type' => '101', 'price' => '50000']);
+    Product::create(['id' => 2, 'name' => 'Standar 4 Foto', 'type' => '103', 'price' => '45000']);
+    Product::create(['id' => 3, 'name' => 'Standar 6 Foto', 'type' => '105', 'price' => '45000']);
+    Product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
+    Product::create(['id' => 14, 'name' => 'B1G1 HALLOWEEN', 'type' => '106', 'price' => '60000']);
 
 });
 

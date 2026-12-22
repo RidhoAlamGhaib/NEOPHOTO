@@ -3,7 +3,7 @@
 use App\Models\customer;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\product;
+use App\Models\Product;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -17,8 +17,8 @@ beforeEach(function () {
 
     config(['services.booth.key' => 'test-key']);
 
-    product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
-    product::create(['id' => 11, 'name' => 'BIGROOM 4 Photos', 'type' => '103', 'price' => '120000']);
+    Product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
+    Product::create(['id' => 11, 'name' => 'BIGROOM 4 Photos', 'type' => '103', 'price' => '120000']);
 
     $customer = customer::create(['name' => 'Usage Test', 'telp' => '08123450000']);
     $this->order = Order::create(['customer_id' => $customer->id, 'status' => 'paid', 'order-UC' => 'usage-test']);

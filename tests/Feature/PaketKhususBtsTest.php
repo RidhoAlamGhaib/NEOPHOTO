@@ -2,7 +2,7 @@
 
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\product;
+use App\Models\Product;
 use App\Models\User;
 use App\Services\StoreCartDraft;
 use Illuminate\Database\Schema\Blueprint;
@@ -25,13 +25,13 @@ beforeEach(function () {
         $table->string('outlet')->nullable();
     });
 
-    product::create(['id' => 1, 'name' => 'Standar 2 Lembar', 'type' => '101', 'price' => '50000']);
-    product::create(['id' => 2, 'name' => 'Standar 4 Foto', 'type' => '103', 'price' => '45000']);
-    product::create(['id' => 3, 'name' => 'Standar 6 Foto', 'type' => '105', 'price' => '45000']);
-    product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
-    product::create(['id' => 13, 'name' => 'ID / VISA', 'type' => '111', 'price' => '45000']);
+    Product::create(['id' => 1, 'name' => 'Standar 2 Lembar', 'type' => '101', 'price' => '50000']);
+    Product::create(['id' => 2, 'name' => 'Standar 4 Foto', 'type' => '103', 'price' => '45000']);
+    Product::create(['id' => 3, 'name' => 'Standar 6 Foto', 'type' => '105', 'price' => '45000']);
+    Product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
+    Product::create(['id' => 13, 'name' => 'ID / VISA', 'type' => '111', 'price' => '45000']);
 
-    $this->btsProduct = product::where('type', '107')->firstOrFail();
+    $this->btsProduct = Product::where('type', '107')->firstOrFail();
 });
 
 test('BTS package generates one code for the selected product', function () {

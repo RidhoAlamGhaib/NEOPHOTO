@@ -3,7 +3,7 @@
 use App\Models\customer;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\product;
+use App\Models\Product;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
@@ -22,7 +22,7 @@ beforeEach(function () {
         $table->unsignedBigInteger('promo_id')->nullable();
     });
 
-    product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
+    Product::create(['id' => 4, 'name' => 'High Angle', 'type' => '104', 'price' => '60000']);
 
     $this->actingAs(User::factory()->create(['outlet' => 'Neo Soho']));
 });

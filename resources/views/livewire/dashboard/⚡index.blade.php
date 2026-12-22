@@ -1,6 +1,6 @@
 <?php
 use Livewire\Component;
-use App\Models\product;
+use App\Models\Product;
 use App\Models\Order;
 use App\Models\promo;
 use App\Models\customer;
@@ -151,7 +151,7 @@ new class extends Component
             $validated['outlet'] ?? 'all',
         );
 
-        $this->generationTypes = product::whereNot('type', 'addon')
+        $this->generationTypes = Product::whereNot('type', 'addon')
             ->where('type', '!=', '111')
             ->distinct()
             ->orderBy('type')
@@ -190,7 +190,7 @@ new class extends Component
         $this->manualGeneratedCodes = [];
         $this->manualGenerationMessage = '';
 
-        $product = product::where('type', $validated['manualGenerationType'])->first();
+        $product = Product::where('type', $validated['manualGenerationType'])->first();
 
         if (! $product) {
             $this->manualGenerationMessage = 'Tidak ada produk dengan print type tersebut.';

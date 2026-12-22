@@ -2,7 +2,7 @@
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
-use App\Models\product;
+use App\Models\Product;
 use App\Models\Order;
 use App\Models\OrderItemAddon;
 use App\Models\OrderItem;
@@ -19,7 +19,7 @@ new class extends Component
 
     public function mount()
     {
-        $this->products = product::all();
+        $this->products = Product::all();
         $this->order = Order::latest()->first();
     }
         
