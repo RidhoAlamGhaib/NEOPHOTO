@@ -35,10 +35,21 @@ public function authenticate()
         if (Auth::attempt($credentials)) {
             session()->regenerate();
 
-            // HRD tidak pegang kasir, jadi langsung ke dashboard absensi.
-            return $this->redirect(
-                Auth::user()->isHrd() ? route('attendance.dashboard') : route('store')
-            );
+            $user = Auth::user();
+
+            if ($user->isHrd()) {
+                return $this->redirect(route('attendance.dashboard'));
+            }
+
+            if ($user->isKaryawan()) {
+                return $this->redirect(route('absen'));
+            }
+
+            if (in_array($user->outlet, User::ADMIN_OUTLETS, true)) {
+                return $this->redirect(route('dashboard'));
+            }
+
+            return $this->redirect(route('store'));
         }
  
         return back()->withErrors([

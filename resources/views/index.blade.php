@@ -545,6 +545,14 @@
     .bts-giveaway-socials .btn-neo-outline{color:var(--bts-giveaway-red);border-color:var(--bts-giveaway-red)}
     .bts-giveaway-socials .btn-neo-outline:hover{background:var(--bts-giveaway-red);border-color:var(--bts-giveaway-red);color:#fff}
 
+    @media(min-width:1200px){
+      .container{
+        max-width:1720px;
+        padding-right:clamp(24px,3vw,48px);
+        padding-left:clamp(24px,3vw,48px)
+      }
+    }
+
     /* ── RESPONSIVE TWEAKS ───────────────────────── */
     @media(max-width:768px){
       .hero{padding:50px 0 0}
