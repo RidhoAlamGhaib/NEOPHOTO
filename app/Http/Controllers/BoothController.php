@@ -242,7 +242,7 @@ class BoothController extends Controller
     }
 
     /**
-     * Once a minute from each booth: running, what the screen shows, paper left,
+     * From each booth on start, after every print and every 5 minutes: running, what the screen shows, paper left,
      * printer state (dashboard "Kondisi mesin"). Kept in the cache, no table.
      */
     public function heartbeat(Request $r, BoothStatus $status)

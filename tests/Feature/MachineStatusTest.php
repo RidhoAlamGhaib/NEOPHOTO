@@ -42,13 +42,18 @@ test('admins see which machines run and how much paper is left', function () {
 
 test('a machine that stops reporting shows as off with the time it was last seen', function () {
     heartbeat([]);
-    $this->travel(5)->minutes();
+    $this->travel(6)->minutes();
+    $this->actingAs(User::factory()->create(['outlet' => 'superadmin']))
+        ->get(route('machines'))
+        ->assertSee('1</b>/ 1 menyala', false);      // booths report every 5 minutes
+
+    $this->travel(2)->minutes();
 
     $this->actingAs(User::factory()->create(['outlet' => 'superadmin']))
         ->get(route('machines'))
         ->assertOk()
         ->assertSee('Mati / offline')
-        ->assertSee('Terakhir terlihat 5 menit lalu')
+        ->assertSee('Terakhir terlihat 8 menit lalu')
         ->assertSee('0</b>/ 1 menyala', false);
 
     $this->travel(31)->days();

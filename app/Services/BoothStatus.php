@@ -6,13 +6,13 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Last status each booth sent (POST /booth/heartbeat, once a minute): kept in the
- * cache, one entry per machine, so no table is needed. A machine that has not
+ * Last status each booth sent (POST /booth/heartbeat: on start, after every print and
+ * every 5 minutes): kept in the cache, one entry per machine, so no table is needed. A machine that has not
  * reported for ONLINE_SECONDS counts as off; one silent for FORGET_DAYS is dropped.
  */
 class BoothStatus
 {
-    public const ONLINE_SECONDS = 180;
+    public const ONLINE_SECONDS = 420;
 
     public const LOW_PAPER = 50;
 

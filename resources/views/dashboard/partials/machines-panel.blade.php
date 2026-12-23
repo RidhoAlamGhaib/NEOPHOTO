@@ -93,7 +93,7 @@
   @endif
 
   <p class="mp-foot">
-    "Mati / offline" = tidak ada kabar lebih dari 3 menit: PC mati, aplikasi tertutup, atau internet putus.
+    "Mati / offline" = tidak ada kabar lebih dari 7 menit: PC mati, aplikasi tertutup, atau internet putus.
     Sisa kertas dibaca langsung dari printer DNP; "–" berarti printer tidak terbaca.
   </p>
 </div>
