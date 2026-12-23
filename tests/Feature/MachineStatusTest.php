@@ -40,6 +40,21 @@ test('admins see which machines run and how much paper is left', function () {
         ->assertSee('2026.12.3');
 });
 
+test('sheets printed through the backup server are shown next to the paper count', function () {
+    heartbeat(['paper_left' => 427, 'paper_left_printer' => 420, 'err_count' => 7]);
+    heartbeat(['machine' => 'NEO-BM-02', 'paper_left' => 300, 'paper_left_printer' => 300, 'err_count' => 0]);
+
+    $this->actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->get(route('machines'))
+        ->assertOk()
+        ->assertSeeInOrder(['NEO-BM-01', '427', '700', 'Cetak via cadangan', '7 lembar', 'Kertas di printer', '420', 'NEO-BM-02', '300'])
+        ->assertSee('Cetak via cadangan', false);
+
+    // A machine without backup prints (or an older app that does not send it): no extra rows.
+    heartbeat(['paper_left' => 420, 'paper_left_printer' => null, 'err_count' => null]);
+    $this->get(route('machines'))->assertDontSee('Cetak via cadangan');
+});
+
 test('a machine that stops reporting shows as off with the time it was last seen', function () {
     heartbeat([]);
     $this->travel(5)->minutes();

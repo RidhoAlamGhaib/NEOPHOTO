@@ -35,6 +35,7 @@
 .mp dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0;padding:0;font-size:13px}
 .mp dt{color:var(--muted);font-weight:400;margin:0;padding:0} .mp dd{margin:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mp-bad{color:var(--bad);font-weight:700}
+.mp-warn{color:var(--warn);font-weight:700}
 .mp-empty{padding:28px;border:1px dashed var(--line);border-radius:16px;background:#fff;color:var(--muted);text-align:center;line-height:1.6}
 .mp-foot{margin-top:24px;color:var(--muted);font-size:13px;line-height:1.6}
 </style>
@@ -75,6 +76,12 @@
             <div class="mp-bar"><i style="width: {{ $m['paper_pct'] ?? 0 }}%"></i></div>
 
             <dl>
+              @if ($m['err_count'] > 0)
+                <dt>Cetak via cadangan</dt>
+                <dd class="mp-warn">{{ number_format($m['err_count']) }} lembar</dd>
+                <dt>Kertas di printer</dt>
+                <dd>{{ $m['paper_left_printer'] === null ? '–' : number_format($m['paper_left_printer']) }}</dd>
+              @endif
               <dt>Printer</dt>
               <dd class="{{ $m['printer_ok'] === false ? 'mp-bad' : '' }}" title="{{ $m['printer'] }}">{{ $m['printer'] !== '' ? $m['printer'] : '–' }}</dd>
               <dt>Sesi terakhir</dt>
@@ -94,6 +101,7 @@
 
   <p class="mp-foot">
     "Mati / offline" = tidak ada kabar lebih dari 3 menit: PC mati, aplikasi tertutup, atau internet putus.
-    Sisa kertas dibaca langsung dari printer DNP; "–" berarti printer tidak terbaca.
+    Sisa kertas = hitungan printer DNP + lembar yang dicetak lewat server cadangan (sesi yang tidak
+    tercatat di database pusat), supaya cocok dengan catatan pusat. "–" berarti printer tidak terbaca.
   </p>
 </div>

@@ -77,6 +77,7 @@ class BoothStatus
         $state = (string) ($s['state'] ?? '');
         $left = isset($s['paper_left']) && is_numeric($s['paper_left']) ? (int) $s['paper_left'] : null;
         $total = isset($s['paper_total']) && is_numeric($s['paper_total']) ? (int) $s['paper_total'] : null;
+        $printerLeft = isset($s['paper_left_printer']) && is_numeric($s['paper_left_printer']) ? (int) $s['paper_left_printer'] : null;
 
         return [
             'machine' => (string) $s['machine'],
@@ -94,6 +95,8 @@ class BoothStatus
             'paper_total' => $total,
             'paper_pct' => $left !== null && $total ? (int) min(100, round($left * 100 / $total)) : null,
             'paper_level' => $left === null ? 'unknown' : ($left <= 0 ? 'empty' : ($left <= self::LOW_PAPER ? 'low' : 'ok')),
+            'paper_left_printer' => $printerLeft,
+            'err_count' => (int) ($s['err_count'] ?? 0),
             'printer' => (string) ($s['printer'] ?? ''),
             'printer_ok' => $s['printer_ok'] ?? null,
             'version' => (string) ($s['version'] ?? ''),

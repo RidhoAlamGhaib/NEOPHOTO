@@ -263,6 +263,8 @@ class BoothController extends Controller
             'screen' => self::str($in, 'screen', 80),
             'paper_left' => $num('paper_left'),
             'paper_total' => $num('paper_total'),
+            'paper_left_printer' => $num('paper_left_printer'),
+            'err_count' => $num('err_count'),
             'printer' => self::str($in, 'printer', 120),
             'printer_ok' => isset($in['printer_ok']) && is_bool($in['printer_ok']) ? $in['printer_ok'] : null,
             'disk_free_gb' => isset($in['disk_free_gb']) && is_numeric($in['disk_free_gb'])
