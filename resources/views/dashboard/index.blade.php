@@ -314,11 +314,6 @@
        @stack('scripts')
     <!-- container-scroller -->
     <!-- plugins:js -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js">
-        
-
-    </script>
-
     <script src="assets/dashboard/assets/vendors/js/vendor.bundle.base.js"></script>
     <!-- endinject -->
     <!-- Plugin js for this page -->
@@ -337,78 +332,165 @@
     <script src="assets/dashboard/assets/js/dashboard.js"></script>
     <!-- End custom js for this page -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
     <script>
 
-// ── PDF export ──────────────────────────────────────────────
-function exportElementToPDF() {
-    const element = document.getElementById('exportForReport');
-    const options = {
-        margin:      0.5,
-        filename:    'customer-summary.pdf',
-        image:       { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true },
-        jsPDF:       { unit: 'in', format: 'a4', orientation: 'landscape' }
-    };
-    html2pdf().set(options).from(element).save();
+// ── Export "Customer Per Hari per Outlet" ───────────────────────────
+//
+// Ketiga tombol dulu membaca ulang isi tabelnya dari halaman. Tabel itu
+// header-nya dua baris dengan rowspan dan colspan, jadi hasil bacanya geser
+// dan file Excel-nya berantakan; PDF-nya kosong karena tabelnya ada di dalam
+// kotak yang bisa digeser ke samping, dan yang kefoto cuma bagian yang
+// kelihatan. Sekarang datanya diambil dari #crosstab-data (lihat exportMatrix()
+// di komponen dashboard), dan PDF memotret salinan tabel di luar kotak itu.
+
+function crosstabMatrix() {
+    const el = document.getElementById('crosstab-data');
+    if (!el) { return null; }
+    try {
+        const m = JSON.parse(el.dataset.matrix || '{}');
+        return (m.rows && m.rows.length) ? m : null;
+    } catch (err) {
+        console.error(err);
+        return null;
+    }
 }
 
-// ── Excel export — reads #crosstab directly ─────────────────
-function exportTableToExcel() {
+function crosstabStamp() {
+    const d = new Date();
+    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// ── PDF ─────────────────────────────────────────────────────────────
+function exportElementToPDF() {
     const table = document.getElementById('crosstab');
-    if (!table) { alert('Tidak ada data.'); return; }
+    if (!table) { alert('Belum ada data buat diunduh.'); return; }
+    if (typeof html2pdf === 'undefined') { alert('Library PDF gagal dimuat. Cek koneksi internet.'); return; }
+
+    // Salin tabelnya ke wadah sendiri yang lebarnya penuh, supaya tidak kepotong
+    // kotak bergeser. Class .crosstab ikut tersalin, jadi gayanya tetap.
+    //
+    // Wadahnya ditaruh di pojok kiri atas halaman dan diselipkan di belakang isi
+    // halaman (z-index -1), bukan digeser keluar layar pakai left:-10000px:
+    // html2canvas memotret berdasarkan posisi di halaman, jadi yang di luar layar
+    // hasilnya kertas kosong. Sudah dicoba dua-duanya.
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:absolute;left:0;top:0;z-index:-1;pointer-events:none;padding:16px;background:#fff;display:inline-block;';
+
+    const title = document.createElement('div');
+    title.textContent = 'Customer Per Hari per Outlet';
+    title.style.cssText = 'font:700 16px system-ui,-apple-system,sans-serif;color:#222;margin-bottom:10px;';
+    wrap.appendChild(title);
+
+    const clone = table.cloneNode(true);
+    clone.removeAttribute('id');
+    clone.style.minWidth = '0';
+    wrap.appendChild(clone);
+    document.body.appendChild(wrap);
+
+    const width  = Math.max(wrap.scrollWidth, 640);
+    const height = Math.max(wrap.scrollHeight, 200);
+
+    // Ukuran halaman mengikuti ukuran tabel, jadi tidak ada yang terpotong.
+    const options = {
+        margin:      0,
+        filename:    `customer-per-hari-${crosstabStamp()}.pdf`,
+        image:       { type: 'jpeg', quality: 0.98 },
+        // scrollX/scrollY wajib 0: html2canvas memotret relatif posisi gulir
+        // halaman, dan dashboard ini panjang — tanpa ini hasilnya kertas kosong
+        // karena yang kefoto bagian halaman yang jauh di bawah wadahnya.
+        // windowWidth/windowHeight sengaja tidak dipasang: bikin fotonya
+        // bergeser dan kolom paling kiri terpotong.
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', width: width, height: height, scrollX: 0, scrollY: 0 },
+        jsPDF:       { unit: 'px', hotfixes: ['px_scaling'], format: [width, height], orientation: width >= height ? 'landscape' : 'portrait' },
+    };
+
+    const cleanup = () => wrap.remove();
+
+    html2pdf().set(options).from(wrap).save().then(cleanup, err => {
+        cleanup();
+        console.error(err);
+        alert('Gagal bikin PDF.');
+    });
+}
+
+// ── Excel ───────────────────────────────────────────────────────────
+function exportTableToExcel() {
+    const m = crosstabMatrix();
+    if (!m) { alert('Belum ada data buat diunduh.'); return; }
+    if (typeof XLSX === 'undefined') { alert('Library Excel gagal dimuat. Cek koneksi internet.'); return; }
+
+    // Header dua baris, sama seperti di layar: nama outlet di atas, lalu
+    // Daily / Settle / MTD di bawahnya.
+    const head1 = ['DATE', 'DAY'];
+    const head2 = ['', ''];
+    m.outlets.forEach(outlet => {
+        head1.push(outlet.toUpperCase(), '', '');
+        head2.push('Daily', 'Settle', 'MTD');
+    });
+
+    const aoa = [head1, head2];
+    m.rows.forEach(row => {
+        const line = [row.date, row.day];
+        row.cells.forEach(cell => line.push(cell.daily, cell.settle, cell.mtd));
+        aoa.push(line);
+    });
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+
+    // Gabung sel header supaya judul outlet duduk di atas tiga kolomnya.
+    const merges = [
+        { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
+        { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } },
+    ];
+    m.outlets.forEach((_, i) => {
+        merges.push({ s: { r: 0, c: 2 + i * 3 }, e: { r: 0, c: 4 + i * 3 } });
+    });
+    ws['!merges'] = merges;
+
+    // Rupiah dipisah ribuan, jumlah orang angka bulat.
+    for (let r = 2; r < aoa.length; r++) {
+        for (let i = 0; i < m.outlets.length; i++) {
+            const settle = ws[XLSX.utils.encode_cell({ r: r, c: 3 + i * 3 })];
+            if (settle) { settle.z = '#,##0'; }
+        }
+    }
+
+    const widths = [{ wch: 12 }, { wch: 11 }];
+    m.outlets.forEach(() => widths.push({ wch: 8 }, { wch: 13 }, { wch: 8 }));
+    ws['!cols'] = widths;
 
     const wb = XLSX.utils.book_new();
-    // Strip thousands dots ("700.000" -> 700000) and store as numbers.
-    const data = Array.from(table.querySelectorAll('tr')).map(tr =>
-        Array.from(tr.querySelectorAll('th, td')).map(cell => {
-            const txt = cell.innerText.trim().replace(/^(\d{1,3}(?:\.\d{3})+)$/, m => m.replace(/\./g, ''));
-            return /^\d+$/.test(txt) ? Number(txt) : txt;
-        })
-    );
-    const ws = XLSX.utils.aoa_to_sheet(data);
-
-    // Auto column width
-    const range = XLSX.utils.decode_range(ws['!ref']);
-    const cols  = [];
-    for (let c = range.s.c; c <= range.e.c; c++) {
-        let max = 8;
-        for (let r = range.s.r; r <= range.e.r; r++) {
-            const cell = ws[XLSX.utils.encode_cell({r, c})];
-            if (cell && cell.v) max = Math.max(max, String(cell.v).length + 2);
-        }
-        cols.push({ wch: Math.min(max, 20) });
-    }
-    ws['!cols'] = cols;
-
-    const now      = new Date();
-    const filename = `customer-summary-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}.xlsx`;
-
-    XLSX.utils.book_append_sheet(wb, ws, 'Customer Summary');
-    XLSX.writeFile(wb, filename);
+    XLSX.utils.book_append_sheet(wb, ws, 'Customer Per Hari');
+    XLSX.writeFile(wb, `customer-per-hari-${crosstabStamp()}.xlsx`);
 }
 
-// ── Google Sheets export ────────────────────────────────────
+// ── Google Sheets ───────────────────────────────────────────────────
 // Paste your Google Apps Script Web App URL below
 const GSHEET_URL = 'https://script.google.com/macros/s/AKfycbz5p26illy3nyq-WRr89zWRIAWzlNhAJoDuOXZoowH620MwPh-F6zXDs_OxbdQLhn6xHQ/exec';
 
 function sendToGoogleSheets() {
-    const table = document.getElementById('crosstab');
-    if (!table) { alert('Tidak ada data.'); return; }
+    const m = crosstabMatrix();
+    if (!m) { alert('Belum ada data buat dikirim.'); return; }
 
-    const btn = document.querySelector('[onclick="sendToGoogleSheets()"]');
+    const btn  = document.querySelector('[onclick="sendToGoogleSheets()"]');
     const orig = btn.innerHTML;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Sending...';
-    btn.disabled = true;
+    btn.disabled  = true;
 
-    // Extract table data as 2D array
-    const data = [];
-    table.querySelectorAll('tr').forEach(tr => {
-        const row = [];
-        tr.querySelectorAll('th, td').forEach(cell => {
-            row.push(cell.innerText.trim());
-        });
-        data.push(row);
+    const head1 = ['DATE', 'DAY'];
+    const head2 = ['', ''];
+    m.outlets.forEach(outlet => {
+        head1.push(outlet.toUpperCase(), '', '');
+        head2.push('Daily', 'Settle', 'MTD');
+    });
+
+    const data = [head1, head2];
+    m.rows.forEach(row => {
+        const line = [row.date, row.day];
+        row.cells.forEach(cell => line.push(cell.daily, cell.settle, cell.mtd));
+        data.push(line);
     });
 
     fetch(GSHEET_URL, {
@@ -429,7 +511,7 @@ function sendToGoogleSheets() {
     .catch(err => {
         console.error(err);
         btn.innerHTML = orig;
-        btn.disabled = false;
+        btn.disabled  = false;
         alert('Gagal kirim ke Google Sheets. Cek konsol untuk detail.');
     });
 }
