@@ -5,8 +5,6 @@ use App\Models\Order;
 use App\Models\promo;
 use App\Models\customer;
 use App\Models\OrderItem;
-use App\Models\Outlet;
-use App\Models\OrderItemAddon;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Http\Request;
@@ -57,13 +55,6 @@ new class extends Component
     public array  $summaryDates   = [];
     public string $selectedOutlet = 'all';
     public array  $outletList     = [];
-
-    // Settlement
-    public string $settlementDate   = '';
-    public string $settlementOutlet = '';
-    public float  $bankSettlement   = 0;
-    public array  $settlementData   = [];
-    public array  $availableOutlets = [];
 
     public array $servers = [
         ['name' => 'Server Main', 'url' => 'https://mainserver.neophotoindonesia.my.id/status','update' => 'https://mainserver.neophotoindonesia.my.id/update',     'status' => '','err'=>''],
@@ -162,11 +153,6 @@ new class extends Component
         $this->manualGenerationType = $this->generationTypes[0] ?? '';
         $this->computeSummary();
         $this->loadData();
-        $this->settlementDate = Carbon::today()->format('Y-m-d');
-        // Outlet settlement diambil dari tabel outlets supaya ejaannya pasti
-        // sama dengan yang tersimpan di orders.outlet.
-        $this->settlementOutlet = Outlet::activeNames()[0] ?? '';
-        $this->loadSettlement();
     }
 
     public function toggleManualCodeForm(): void
@@ -258,9 +244,6 @@ new class extends Component
     public function updatedSelectedOutlet(): void   {}
     public function updatedSummaryStart(): void     { if ($this->summaryEnd)   $this->loadData(); }
     public function updatedSummaryEnd(): void       { if ($this->summaryStart) $this->loadData(); }
-    public function updatedSettlementDate(): void   { $this->loadSettlement(); }
-    public function updatedSettlementOutlet(): void { $this->loadSettlement(); }
-    public function updatedBankSettlement(): void   { $this->loadSettlement(); }
 
     // ── Period helpers ─────────────────────────────────────────────────────────
 
@@ -461,6 +444,53 @@ new class extends Component
         })->values()->toArray();
     }
 
+    /**
+     * Isi tabel "Customer Per Hari per Outlet" dalam bentuk datar, dipakai
+     * tombol Excel, PDF, dan G-Sheet.
+     *
+     * Dulu ketiganya membaca ulang DOM tabelnya. Tabel itu punya header dua
+     * baris dengan rowspan dan colspan, jadi hasil bacanya melenceng satu
+     * kolom dan file Excel-nya berantakan. Sekarang datanya diambil dari sini,
+     * bukan dari tampilan.
+     *
+     * @return array{
+     *     outlets: list<string>,
+     *     rows: list<array{date: string, day: string, cells: list<array{daily: int, settle: float, mtd: int}>}>
+     * }
+     */
+    public function exportMatrix(): array
+    {
+        $byOutlet = [];
+        foreach ($this->rows as $outletRow) {
+            foreach ($outletRow['days'] as $day) {
+                $byOutlet[$outletRow['outlet']][$day['date']] = $day;
+            }
+        }
+
+        $rows = [];
+        foreach ($this->summaryDates as $date) {
+            $carbon = Carbon::parse($date);
+            $cells  = [];
+
+            foreach ($this->outletList as $outlet) {
+                $day = $byOutlet[$outlet][$date] ?? null;
+                $cells[] = [
+                    'daily'  => (int) ($day['customers'] ?? 0),
+                    'settle' => (float) ($day['settle'] ?? 0),
+                    'mtd'    => (int) ($day['mtd'] ?? 0),
+                ];
+            }
+
+            $rows[] = [
+                'date'  => $carbon->format('d-M-y'),
+                'day'   => $carbon->locale('id')->isoFormat('dddd'),
+                'cells' => $cells,
+            ];
+        }
+
+        return ['outlets' => array_values($this->outletList), 'rows' => $rows];
+    }
+
     // ── Filtered rows ──────────────────────────────────────────────────────────
 
     public function getFilteredRowsProperty(): array
@@ -500,75 +530,6 @@ new class extends Component
             'total_customers' => array_sum(array_column($flat, 'customers')),
             'total_settle'    => array_sum(array_column($flat, 'settle')),
         ]];
-    }
-
-    // ── Settlement ─────────────────────────────────────────────────────────────
-
-    public function loadSettlement(): void
-    {
-        if (!$this->settlementDate) return;
-
-        $start = Carbon::parse($this->settlementDate)->startOfDay();
-        $end   = Carbon::parse($this->settlementDate)->endOfDay();
-
-        // Available outlets — no eager load needed
-        $this->availableOutlets = Order::where('status', 'paid')->whereBetween('created_at', [$start, $end])
-            ->pluck('outlet')->unique()->sort()->values()->toArray();
-
-        // Product summary — aggregate in DB
-        $productRows = OrderItem::join('orders', 'order_items.order_id', '=', 'orders.id')
-            ->join('products', 'order_items.product_id', '=', 'products.id')
-            ->where('products.id', '<=', 6)
-            ->where('orders.status', 'paid')
-            ->where('orders.outlet', $this->settlementOutlet)
-            ->whereBetween('orders.created_at', [$start, $end])
-            ->selectRaw('products.name, products.price, COUNT(*) as qty, SUM(products.price) as total')
-            ->groupBy('products.id', 'products.name', 'products.price')
-            ->get();
-
-        // Addon summary — addons are products with id > 6, stored in the products table
-        $addonRows = OrderItemAddon::join('order_items', 'order_item_addons.order_item_id', '=', 'order_items.id')
-            ->join('orders', 'order_items.order_id', '=', 'orders.id')
-            ->join('products', 'order_item_addons.addon_id', '=', 'products.id')
-            ->where('products.id', '>', 6)
-            ->where('orders.status', 'paid')
-            ->where('orders.outlet', $this->settlementOutlet)
-            ->whereBetween('orders.created_at', [$start, $end])
-            ->selectRaw('products.name, products.price, SUM(order_item_addons.qty) as qty, SUM(products.price * order_item_addons.qty) as total')
-            ->groupBy('products.id', 'products.name', 'products.price')
-            ->get();
-
-        // Promo summary — aggregate in DB
-        $promoRows = Order::join('promos', 'orders.promo_id', '=', 'promos.id')
-            ->where('orders.status', 'paid')
-            ->where('orders.outlet', $this->settlementOutlet)
-            ->whereBetween('orders.created_at', [$start, $end])
-            ->selectRaw('promos.nama as name, promos.diskon as amount, COUNT(*) as qty, SUM(promos.diskon) as total')
-            ->groupBy('promos.id', 'promos.nama', 'promos.diskon')
-            ->get();
-
-        $products    = $productRows->map(fn($r) => ['name' => $r->name, 'price' => (float) $r->price, 'qty' => (int) $r->qty,  'total' => (float) $r->total])->toArray();
-        $addons      = $addonRows->map( fn($r) => ['name' => $r->name, 'price' => (float) $r->price, 'qty' => (int) $r->qty,  'total' => (float) $r->total])->toArray();
-        $promos      = $promoRows->map( fn($r) => ['name' => $r->name, 'amount' => (float) $r->amount, 'qty' => (int) $r->qty, 'total' => (float) $r->total])->toArray();
-
-        $allProducts = array_merge($products, $addons);
-        $transaksi   = array_sum(array_column($allProducts, 'total'));
-        $potongan    = array_sum(array_column($promos, 'total'));
-
-        $totalTrx = Order::where('status', 'paid')
-                 ->where('outlet', $this->settlementOutlet)
-                 ->whereBetween('created_at', [$start, $end])
-                 ->count();
-
-        $this->settlementData = [
-            'transaksi' => $transaksi,
-            'potongan'  => $potongan,
-            'net'       => $transaksi - $potongan,
-            'selisih'   => $this->bankSettlement - ($transaksi - $potongan),
-            'total_trx' => $totalTrx,
-            'products'  => $allProducts,
-            'promos'    => $promos,
-        ];
     }
 
     // ── Server check ───────────────────────────────────────────────────────────
@@ -1033,25 +994,31 @@ public function frame($x): void
                             }
                         @endphp
 
+                        {{-- Sumber data tombol Excel/PDF/G-Sheet. Lihat exportMatrix(). --}}
+                        <div id="crosstab-data" hidden
+                             data-matrix="{{ json_encode($this->exportMatrix()) }}"></div>
+
                         <div class="table-responsive" id="exportForReport">
                             <style>
-                                #crosstab { border-collapse: collapse; font-size: 12px; min-width: 100%; }
-                                #crosstab th, #crosstab td { border: 1px solid #dee2e6; padding: 5px 10px; text-align: center; white-space: nowrap; }
-                                #crosstab .th-outlet { background: #f8d7b0; font-weight: 700; font-size: 11px; letter-spacing: 0.3px; }
-                                #crosstab .th-sub    { background: #fce8d5; font-size: 11px; color: #555; }
-                                #crosstab .th-fixed  { background: #fce8d5; font-weight: 600; }
-                                #crosstab .td-date   { text-align: left; font-weight: 600; background: #fff; }
-                                #crosstab .td-day    { text-align: left; background: #fff; color: #555; }
-                                #crosstab .td-daily  { background: #fff; }
-                                #crosstab .td-settle { background: #f0faf4; color: #1a7a4a; font-weight: 600; font-size: 11px; }
-                                #crosstab .td-mtd    { background: #fff; color: #444; }
-                                #crosstab .highlight { background: #ffff00 !important; font-weight: 700; }
-                                #crosstab .sep       { border-left: 2px solid #aaa; }
-                                #crosstab tbody tr:hover td { filter: brightness(0.96); }
-                                #crosstab .zero      { color: #ccc; }
+                                /* Dipilih lewat class, bukan id: tombol PDF menyalin tabel ini ke
+                                   wadah lain supaya tidak kepotong, dan salinannya tetap perlu gaya. */
+                                .crosstab { border-collapse: collapse; font-size: 12px; min-width: 100%; background: #fff; }
+                                .crosstab th, .crosstab td { border: 1px solid #dee2e6; padding: 5px 10px; text-align: center; white-space: nowrap; }
+                                .crosstab .th-outlet { background: #f8d7b0; font-weight: 700; font-size: 11px; letter-spacing: 0.3px; }
+                                .crosstab .th-sub    { background: #fce8d5; font-size: 11px; color: #555; }
+                                .crosstab .th-fixed  { background: #fce8d5; font-weight: 600; }
+                                .crosstab .td-date   { text-align: left; font-weight: 600; background: #fff; }
+                                .crosstab .td-day    { text-align: left; background: #fff; color: #555; }
+                                .crosstab .td-daily  { background: #fff; }
+                                .crosstab .td-settle { background: #f0faf4; color: #1a7a4a; font-weight: 600; font-size: 11px; }
+                                .crosstab .td-mtd    { background: #fff; color: #444; }
+                                .crosstab .highlight { background: #ffff00 !important; font-weight: 700; }
+                                .crosstab .sep       { border-left: 2px solid #aaa; }
+                                .crosstab tbody tr:hover td { filter: brightness(0.96); }
+                                .crosstab .zero      { color: #ccc; }
                             </style>
 
-                            <table id="crosstab">
+                            <table id="crosstab" class="crosstab">
                                 <thead>
                                     <tr>
                                         <th class="th-fixed" rowspan="2">DATE</th>
@@ -1103,149 +1070,6 @@ public function frame($x): void
                                 </tbody>
                             </table>
                         </div>
-
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        {{-- Settlement Report --}}
-        <div class="row">
-            <div class="col-12 grid-margin">
-                <div class="card">
-                    <div class="card-body">
-
-                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-4">
-                            <div>
-                                <h4 class="card-title mb-0">Settlement Report</h4>
-                                @if ($settlementDate)
-                                    <small class="text-muted">
-                                        {{ \Carbon\Carbon::parse($settlementDate)->translatedFormat('l, d F Y') }}
-                                        &mdash; {{ $settlementOutlet }}
-                                    </small>
-                                @endif
-                            </div>
-                            <div class="d-flex gap-2 flex-wrap align-items-center">
-                                <input type="text"
-                                       wire:model.live.debounce.500ms="settlementOutlet"
-                                       class="form-control form-control-sm"
-                                       style="width:180px"
-                                       placeholder="Nama Outlet"
-                                       list="outlet-options" />
-                                <datalist id="outlet-options">
-                                    @foreach ($availableOutlets as $ol)
-                                        <option value="{{ $ol }}">
-                                    @endforeach
-                                </datalist>
-                                <input type="date"
-                                       wire:model.live="settlementDate"
-                                       class="form-control form-control-sm"
-                                       style="width:160px" />
-                            </div>
-                        </div>
-
-                        @if (!empty($settlementData))
-                            @php $sd = $settlementData; @endphp
-                            <div class="row">
-                                <div class="col-md-5 mb-4">
-                                    <table class="table table-bordered table-sm" style="font-size:13px;">
-                                        <tbody>
-                                            <tr class="table-light fw-bold">
-                                                <td>Settlement Total</td>
-                                                <td class="text-end">{{ number_format($bankSettlement, 0, ',', '.') }}</td>
-                                                <td>
-                                                    <input type="number"
-                                                           wire:model.live.debounce.600ms="bankSettlement"
-                                                           class="form-control form-control-sm"
-                                                           placeholder="Input Bank"
-                                                           style="width:140px;display:inline-block" />
-                                                    <small class="text-muted ms-1">&lt;&lt;&lt; BANK</small>
-                                                </td>
-                                            </tr>
-                                            <tr>
-                                                <td>Transaksi</td>
-                                                <td class="text-end">{{ number_format($sd['transaksi'], 0, ',', '.') }}</td>
-                                                <td></td>
-                                            </tr>
-                                            <tr>
-                                                <td>Potongan</td>
-                                                <td class="text-end">{{ number_format($sd['potongan'], 0, ',', '.') }}</td>
-                                                <td></td>
-                                            </tr>
-                                            <tr class="fw-bold">
-                                                <td>Net</td>
-                                                <td class="text-end">{{ number_format($sd['net'], 0, ',', '.') }}</td>
-                                                <td></td>
-                                            </tr>
-                                            <tr style="background:#ffff00;">
-                                                <td class="fw-bold {{ $sd['selisih'] < 0 ? 'text-danger' : 'text-success' }}">Selisih</td>
-                                                <td class="text-end fw-bold {{ $sd['selisih'] < 0 ? 'text-danger' : 'text-success' }}">
-                                                    @if ($sd['selisih'] < 0)
-                                                        ({{ number_format(abs($sd['selisih']), 0, ',', '.') }})
-                                                    @else
-                                                        {{ number_format($sd['selisih'], 0, ',', '.') }}
-                                                    @endif
-                                                </td>
-                                                <td></td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-                                </div>
-
-                                <div class="col-md-7 mb-4">
-                                    <p class="fw-semibold mb-1" style="font-size:13px;">Detail Transaksi</p>
-                                    <table class="table table-bordered table-sm mb-3" style="font-size:13px;">
-                                        <tbody>
-                                            @foreach ($sd['products'] as $p)
-                                                <tr>
-                                                    <td>{{ $p['name'] }}</td>
-                                                    <td class="text-end">{{ number_format($p['price'], 0, ',', '.') }}</td>
-                                                    <td class="text-center">{{ $p['qty'] }}</td>
-                                                    <td class="text-end">{{ number_format($p['total'], 0, ',', '.') }}</td>
-                                                </tr>
-                                            @endforeach
-                                            <tr class="fw-bold">
-                                                <td colspan="3">Sub Total</td>
-                                                <td class="text-end">{{ number_format($sd['transaksi'], 0, ',', '.') }}</td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-
-                                    @if (!empty($sd['promos']))
-                                        <p class="fw-semibold mb-1" style="font-size:13px;">Detail Potongan</p>
-                                        <table class="table table-bordered table-sm mb-3" style="font-size:13px;">
-                                            <tbody>
-                                                @foreach ($sd['promos'] as $p)
-                                                    <tr>
-                                                        <td>{{ $p['name'] }}</td>
-                                                        <td class="text-end">{{ number_format($p['amount'], 0, ',', '.') }}</td>
-                                                        <td class="text-center">{{ $p['qty'] }}</td>
-                                                        <td class="text-end">{{ number_format($p['total'], 0, ',', '.') }}</td>
-                                                    </tr>
-                                                @endforeach
-                                                <tr class="fw-bold">
-                                                    <td colspan="3">Sub Total</td>
-                                                    <td class="text-end">{{ number_format($sd['potongan'], 0, ',', '.') }}</td>
-                                                </tr>
-                                            </tbody>
-                                        </table>
-                                    @endif
-
-                                    <table class="table table-bordered table-sm" style="font-size:13px;">
-                                        <tbody>
-                                            <tr class="fw-bold">
-                                                <td>Total Transaksi</td>
-                                                <td class="text-center">{{ $sd['total_trx'] }} trx</td>
-                                                <td></td>
-                                                <td></td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        @else
-                            <p class="text-muted text-center py-4">Tidak ada data untuk outlet dan tanggal ini.</p>
-                        @endif
 
                     </div>
                 </div>
@@ -1344,98 +1168,3 @@ public function frame($x): void
         </div>
     </footer>
 </div>
-
-@once
-@push('scripts')
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script>
-
-function exportElementToPDF() {
-    const element = document.getElementById('exportForReport');
-    const options = {
-        margin:      0.5,
-        filename:    'customer-summary.pdf',
-        image:       { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true },
-        jsPDF:       { unit: 'in', format: 'a4', orientation: 'landscape' }
-    };
-    html2pdf().set(options).from(element).save();
-}
-
-function exportTableToExcel() {
-    const table = document.getElementById('crosstab');
-    if (!table) { alert('Tidak ada data.'); return; }
-
-    const wb    = XLSX.utils.book_new();
-    // Strip thousands dots ("700.000" -> 700000) and store as numbers.
-    const rows = Array.from(table.querySelectorAll('tr')).map(tr =>
-        Array.from(tr.querySelectorAll('th, td')).map(cell => {
-            const txt = cell.innerText.trim().replace(/^(\d{1,3}(?:\.\d{3})+)$/, m => m.replace(/\./g, ''));
-            return /^\d+$/.test(txt) ? Number(txt) : txt;
-        })
-    );
-    const ws    = XLSX.utils.aoa_to_sheet(rows);
-    const range = XLSX.utils.decode_range(ws['!ref']);
-    const cols  = [];
-
-    for (let c = range.s.c; c <= range.e.c; c++) {
-        let max = 8;
-        for (let r = range.s.r; r <= range.e.r; r++) {
-            const cell = ws[XLSX.utils.encode_cell({r, c})];
-            if (cell && cell.v) max = Math.max(max, String(cell.v).length + 2);
-        }
-        cols.push({ wch: Math.min(max, 24) });
-    }
-    ws['!cols'] = cols;
-
-    const now      = new Date();
-    const filename = `customer-summary-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}.xlsx`;
-
-    XLSX.utils.book_append_sheet(wb, ws, 'Customer Summary');
-    XLSX.writeFile(wb, filename);
-}
-
-const GSHEET_URL = 'YOUR_GOOGLE_APPS_SCRIPT_URL_HERE';
-
-function sendToGoogleSheets() {
-    const table = document.getElementById('crosstab');
-    if (!table) { alert('Tidak ada data.'); return; }
-
-    const btn  = document.querySelector('[onclick="sendToGoogleSheets()"]');
-    const orig = btn.innerHTML;
-    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Sending...';
-    btn.disabled  = true;
-
-    const data = [];
-    table.querySelectorAll('tr').forEach(tr => {
-        const row = [];
-        tr.querySelectorAll('th, td').forEach(cell => row.push(cell.innerText.trim()));
-        data.push(row);
-    });
-
-    fetch(GSHEET_URL, {
-        method:  'POST',
-        mode:    'no-cors',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ data }),
-    })
-    .then(() => {
-        btn.innerHTML = '<i class="mdi mdi-check me-1"></i> Sent!';
-        btn.classList.replace('btn-warning', 'btn-success');
-        setTimeout(() => {
-            btn.innerHTML = orig;
-            btn.classList.replace('btn-success', 'btn-warning');
-            btn.disabled = false;
-        }, 3000);
-    })
-    .catch(err => {
-        console.error(err);
-        btn.innerHTML = orig;
-        btn.disabled  = false;
-        alert('Gagal kirim ke Google Sheets.');
-    });
-}
-</script>
-@endpush
-@endonce
