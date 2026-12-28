@@ -8,6 +8,7 @@ use App\Http\Controllers\BoothUsageController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerMembershipController;
 use App\Http\Controllers\FrameCatalogController;
+use App\Http\Controllers\KeyGeneratorController;
 use App\Http\Controllers\MachineStatusController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\ProductController;
@@ -16,6 +17,7 @@ use App\Http\Middleware\DenyKaryawanAccess;
 use App\Http\Middleware\EnsureAbsensiAccess;
 use App\Http\Middleware\EnsureDashboardAccess;
 use App\Http\Middleware\EnsureKaryawanAccess;
+use App\Http\Middleware\EnsureKeyGeneratorAccess;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -26,14 +28,15 @@ use Illuminate\Support\Facades\Route;
 | 2. Member                guard 'member', buat pelanggan
 | 3. Login kasir dan admin guard 'web'
 | 4. Halaman kasir         butuh login, akun karyawan ditolak
-| 5. Dashboard admin       butuh 'admin', 'superadmin', atau 'marketing'
+| 5. Dashboard admin       admin/superadmin/marketing; key-generator hanya panel
 | 6. Absensi karyawan      halaman absen dan laporannya
 | 7. Booth                 dipanggil aplikasi booth, bukan browser
 | 8. Remote HP             pelanggan mengendalikan booth dari HP
 | 9. Integrasi BCA         webhook SNAP QRIS
 |
 | Siapa boleh masuk mana diatur tiga middleware:
-|   EnsureDashboardAccess  admin, superadmin, marketing
+|   EnsureDashboardAccess  admin/superadmin/marketing; key-generator hanya panel
+|   EnsureKeyGeneratorAccess admin/superadmin/key-generator untuk POST generator
 |   EnsureAbsensiAccess    admin, superadmin, marketing, hrd
 |   DenyKaryawanAccess     wajib login, karyawan ke /absen, hrd ke absensi
 |   EnsureKaryawanAccess   hanya akun karyawan yang masih aktif
@@ -124,6 +127,10 @@ Route::middleware(DenyKaryawanAccess::class)->group(function (): void {
 Route::get('/dashboard', [CustomerController::class, 'dashboard'])
     ->middleware(EnsureDashboardAccess::class)
     ->name('dashboard');
+
+Route::post('/dashboard/key-generator', [KeyGeneratorController::class, 'store'])
+    ->middleware(['auth', EnsureKeyGeneratorAccess::class])
+    ->name('dashboard.key-generator.store');
 
 Route::middleware(['auth', EnsureDashboardAccess::class])->group(function (): void {
     Route::get('/dashboard/export-orders', [CustomerController::class, 'export'])

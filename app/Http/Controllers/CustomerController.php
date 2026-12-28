@@ -8,6 +8,7 @@ use App\Models\customer;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\GoogleSheetsService;
+use App\Services\ManualCodeGenerationService;
 use App\Services\MarketingDashboardAnalytics;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -130,8 +131,11 @@ class CustomerController extends Controller
         return view('login');
     }
 
-    public function dashboard(Request $request, MarketingDashboardAnalytics $analytics): View|RedirectResponse
-    {
+    public function dashboard(
+        Request $request,
+        MarketingDashboardAnalytics $analytics,
+        ManualCodeGenerationService $manualCodeGeneration,
+    ): View|RedirectResponse {
         if ($request->user()->outlet === 'marketing') {
             $validated = $request->validate([
                 'period' => ['sometimes', Rule::in(['daily', 'weekly', 'monthly', '3months', '6months', 'all'])],
@@ -146,7 +150,9 @@ class CustomerController extends Controller
             ]);
         }
 
-        return view('dashboard.index');
+        return view('dashboard.index', [
+            'generationTypes' => $manualCodeGeneration->eligiblePrintTypes(),
+        ]);
     }
 
     public function logout()

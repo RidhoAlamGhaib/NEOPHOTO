@@ -12,7 +12,6 @@ use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 use Livewire\WithPagination;
 use App\Services\MarketingDashboardAnalytics;
-use App\Services\TransactionCodeGenerator;
 use Illuminate\Support\Facades\DB;
 // use Livewire\WithFileDownloads;
 
@@ -25,21 +24,7 @@ new class extends Component
     public string $searchCustomer = '';
     public string $period         = 'weekly'; // daily | weekly | monthly
     public array $marketingInsights = [];
-    public array $generationMessages = [];
     public array $generationTypes = [];
-    public bool $showManualCodeForm = false;
-    public string $manualGenerationType = '';
-    public int $manualGenerationCount = 1;
-    public array $manualGeneratedCodes = [];
-    public string $manualGenerationMessage = '';
-
-    /**
-     * Status order penampung kode manual. Sengaja bukan 'paid' supaya tidak
-     * ikut terhitung di laporan penjualan, tapi booth tetap menerimanya.
-     */
-    private const MANUAL_ORDER_STATUS = 'manual';
-
-    private const MANUAL_CUSTOMER_PHONE = '-manual-code-';
 
     public float  $sales          = 0;
     public float  $salesGrowth    = 0;
@@ -142,100 +127,8 @@ new class extends Component
             $validated['outlet'] ?? 'all',
         );
 
-        $this->generationTypes = Product::whereNot('type', 'addon')
-            ->where('type', '!=', '111')
-            ->distinct()
-            ->orderBy('type')
-            ->pluck('type')
-            ->map(fn($type) => (string) $type)
-            ->values()
-            ->all();
-        $this->manualGenerationType = $this->generationTypes[0] ?? '';
         $this->computeSummary();
         $this->loadData();
-    }
-
-    public function toggleManualCodeForm(): void
-    {
-        $this->showManualCodeForm = !$this->showManualCodeForm;
-        $this->manualGeneratedCodes = [];
-        $this->manualGenerationMessage = '';
-        $this->resetErrorBag('manualGeneration');
-    }
-
-    public function generateManualCodes(): void
-    {
-        $validated = $this->validate([
-            'manualGenerationType' => ['required', 'string', \Illuminate\Validation\Rule::in($this->generationTypes)],
-            'manualGenerationCount' => ['required', 'integer', 'min:1', 'max:100'],
-        ], [], [
-            'manualGenerationType' => 'print type',
-            'manualGenerationCount' => 'print count',
-        ]);
-
-        $this->manualGeneratedCodes = [];
-        $this->manualGenerationMessage = '';
-
-        $product = Product::where('type', $validated['manualGenerationType'])->first();
-
-        if (! $product) {
-            $this->manualGenerationMessage = 'Tidak ada produk dengan print type tersebut.';
-
-            return;
-        }
-
-        $code = app(TransactionCodeGenerator::class)->generate();
-
-        if ($code === null) {
-            $this->manualGenerationMessage = 'Gagal membuat kode unik. Coba lagi.';
-
-            return;
-        }
-
-        DB::transaction(function () use ($product, $validated, $code): void {
-            $orderId = DB::table('orders')->insertGetId([
-                'customer_id' => $this->manualCodeCustomerId(),
-                'status'      => self::MANUAL_ORDER_STATUS,
-                'order-UC'    => 'manual-' . now()->format('YmdHis') . '-' . $code,
-                'outlet'      => auth()->user()->outlet,
-                'total'       => '0',
-                'created_at'  => now(),
-                'updated_at'  => now(),
-            ]);
-
-            DB::table('order_items')->insert([
-                'order_id'   => $orderId,
-                'product_id' => $product->id,
-                'printType'  => $validated['manualGenerationType'],
-                'printCount' => (int) $validated['manualGenerationCount'],
-                'code'       => $code,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        });
-
-        $this->manualGeneratedCodes = [$code];
-        $this->manualGenerationMessage = 'Kode berhasil dibuat dan langsung bisa dipakai di booth.';
-    }
-
-    /**
-     * Customer penampung buat order kode manual, dipakai ulang biar tidak
-     * bikin baris customer baru tiap kali kode dibuat.
-     */
-    private function manualCodeCustomerId(): int
-    {
-        $existing = DB::table('customers')->where('telp', self::MANUAL_CUSTOMER_PHONE)->value('id');
-
-        if ($existing) {
-            return (int) $existing;
-        }
-
-        return (int) DB::table('customers')->insertGetId([
-            'name'       => 'Manual Code',
-            'telp'       => self::MANUAL_CUSTOMER_PHONE,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
     }
 
     public function updatedSearchCustomer(): void { $this->resetPage(); $this->loadData(); $this->computeSummary(); }
@@ -693,6 +586,8 @@ public function frame($x): void
 
         @include('dashboard.partials.marketing-insights', ['insights' => $marketingInsights])
 
+        @include('dashboard.partials.key-generator', ['generationTypes' => $generationTypes])
+
         <h3 class="page-title mb-3">Periodic sales, orders &amp; visitors</h3>
 
         {{-- Period Toggle --}}
@@ -764,60 +659,7 @@ public function frame($x): void
                                onclick="exportOrdersXlsx(event, this.href)">
                                 <i class="mdi mdi-microsoft-excel me-1"></i> Export Excel
                             </a>
-                            <button type="button" wire:click="toggleManualCodeForm" class="btn btn-sm btn-primary">
-                                <i class="mdi mdi-ticket-confirmation-outline me-1"></i> Generate code
-                            </button>
-                            <small class="text-muted">
-                                101: standar 2 lembar<br>
-                                103: standar 4 foto, bigroom 4 photo<br>
-                                104: high angle, yearbook<br>
-                                105: standar 6 foto<br>
-                                111: id/visa
-                            </small>
                         </div>
-                        @if ($showManualCodeForm)
-                            <div class="border rounded p-3 mb-3">
-                                <div class="d-flex align-items-end gap-2 flex-wrap">
-                                    <div>
-                                        <label for="manual-generation-type" class="form-label mb-1">Print type</label>
-                                        <select id="manual-generation-type" wire:model="manualGenerationType" class="form-select form-select-sm">
-                                            @foreach ($generationTypes as $type)
-                                                <option value="{{ $type }}">{{ $type }}</option>
-                                            @endforeach
-                                        </select>
-                                        @error('manualGenerationType') <small class="text-danger">{{ $message }}</small> @enderror
-                                    </div>
-                                    <div>
-                                        <label for="manual-generation-count" class="form-label mb-1">Print count</label>
-                                        <input id="manual-generation-count" type="number" min="1" max="100"
-                                               wire:model="manualGenerationCount" class="form-control form-control-sm">
-                                        @error('manualGenerationCount') <small class="text-danger">{{ $message }}</small> @enderror
-                                    </div>
-                                    <button type="button" wire:click="generateManualCodes"
-                                            wire:loading.attr="disabled" wire:target="generateManualCodes"
-                                            class="btn btn-sm btn-primary" @disabled(!$generationTypes)>
-                                        <span wire:loading wire:target="generateManualCodes" class="spinner-border spinner-border-sm me-1"></span>
-                                        Request code
-                                    </button>
-                                </div>
-                                @if (!$generationTypes)
-                                    <small class="text-danger d-block mt-2">No eligible print types are configured.</small>
-                                @endif
-                                @if ($manualGenerationMessage)
-                                    <div class="mt-3 {{ $manualGeneratedCodes ? 'text-success' : 'text-danger' }}">
-                                        {{ $manualGenerationMessage }}
-                                    </div>
-                                @endif
-                                @if ($manualGeneratedCodes)
-                                    <div class="mt-2">
-                                        <strong>Generated code{{ count($manualGeneratedCodes) > 1 ? 's' : '' }}:</strong>
-                                        @foreach ($manualGeneratedCodes as $code)
-                                            <div class="fs-5 fw-bold">{{ implode('-', str_split($code, 3)) }}</div>
-                                        @endforeach
-                                    </div>
-                                @endif
-                            </div>
-                        @endif
                         <div class="table-responsive">
                             <table class="table table-hover align-middle">
                                 <thead>

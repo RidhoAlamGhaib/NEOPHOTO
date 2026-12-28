@@ -60,13 +60,16 @@ class User extends Authenticatable
      */
     public const OUTLET_HRD = 'hrd';
 
+    /** Akun yang hanya boleh membuka section generator kode manual. */
+    public const OUTLET_KEY_GENERATOR = 'key-generator';
+
     /**
      * Nilai kolom outlet yang sebenarnya peran, bukan lokasi outlet. Dipakai
      * untuk memisahkan akun kasir dari akun kantor.
      *
      * @var list<string>
      */
-    public const ROLE_OUTLETS = ['admin', 'superadmin', 'marketing', self::OUTLET_HRD];
+    public const ROLE_OUTLETS = ['admin', 'superadmin', 'marketing', self::OUTLET_HRD, self::OUTLET_KEY_GENERATOR];
 
     /**
      * Peran yang boleh membuka dashboard penjualan dan laporan toko.
@@ -103,6 +106,11 @@ class User extends Authenticatable
     public function isHrd(): bool
     {
         return ! $this->isKaryawan() && $this->outlet === self::OUTLET_HRD;
+    }
+
+    public function isKeyGenerator(): bool
+    {
+        return ! $this->isKaryawan() && $this->outlet === self::OUTLET_KEY_GENERATOR;
     }
 
     /** Boleh membuka dashboard absensi: admin, superadmin, marketing, HRD. */

@@ -17,6 +17,7 @@ new class extends Component
 {
      use WithSweetAlert;
      
+    public $email = "";
     public $name = "";
     public $password = "";
     
@@ -27,12 +28,32 @@ new class extends Component
 }
 public function authenticate()
     {
-        $credentials = $this->validate([
-            'name' => ['required'],
+        $this->validate([
             'password' => ['required'],
         ]);
+
+        $email = trim($this->email);
+        $legacyName = trim($this->name);
+        $identifier = $email !== '' ? $email : $legacyName;
+
+        if ($identifier === '') {
+            $this->addError('email', 'Email atau nama wajib diisi.');
+            return;
+        }
+
+        $authenticated = Auth::attempt([
+            'email' => strtolower($identifier),
+            'password' => $this->password,
+        ]);
+
+        if (! $authenticated) {
+            $authenticated = Auth::attempt([
+                'name' => $identifier,
+                'password' => $this->password,
+            ]);
+        }
  
-        if (Auth::attempt($credentials)) {
+        if ($authenticated) {
             session()->regenerate();
 
             $user = Auth::user();
@@ -45,6 +66,10 @@ public function authenticate()
                 return $this->redirect(route('absen'));
             }
 
+            if ($user->isKeyGenerator()) {
+                return $this->redirect(route('dashboard'));
+            }
+
             if (in_array($user->outlet, User::ADMIN_OUTLETS, true)) {
                 return $this->redirect(route('dashboard'));
             }
@@ -53,7 +78,7 @@ public function authenticate()
         }
  
         return back()->withErrors([
-            'name' => 'Akun Tidak Ditemukan!',
+            'email' => 'Akun Tidak Ditemukan!',
         ]);
     }
 };
@@ -67,12 +92,12 @@ public function authenticate()
       </div>
       <div class="col-md-8 col-lg-6 col-xl-4 offset-xl-1">
         <form wire:submit="authenticate()">
-          <!-- Email input -->
+          <!-- Email or name input -->
           <div data-mdb-input-init class="form-outline mb-4">
-            <label class="form-label fs-3 fw-bold" name="name" for="form3Example3">ID Kasir</label>
-            <input type="text" id="form3Example3" class="form-control form-control-lg" wire:model="name"
-              placeholder="Kasir ID" />
-              @error('name') <span class="error">{{ $message }}</span> @enderror
+            <label class="form-label fs-3 fw-bold" for="form3Example3">Email atau Nama</label>
+            <input type="text" id="form3Example3" class="form-control form-control-lg" wire:model="email"
+              placeholder="nama@email.com atau nama pengguna" autocomplete="username" />
+              @error('email') <span class="error">{{ $message }}</span> @enderror
           </div>
 
           <!-- Password input -->

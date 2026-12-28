@@ -34,6 +34,12 @@ class EnsureDashboardAccess
             return redirect()->route('attendance.dashboard');
         }
 
+        if ($user->isKeyGenerator()) {
+            return $request->routeIs('dashboard')
+                ? $next($request)
+                : redirect()->route('dashboard');
+        }
+
         if (! in_array($user->outlet, User::ADMIN_OUTLETS, true)) {
             return redirect('/login');
         }

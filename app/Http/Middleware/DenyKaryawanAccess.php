@@ -28,6 +28,10 @@ class DenyKaryawanAccess
             return redirect()->route('absen');
         }
 
+        if ($user->isKeyGenerator()) {
+            return redirect()->route('dashboard');
+        }
+
         if ($user->isHrd()) {
             return redirect()->route('attendance.dashboard');
         }

@@ -22,9 +22,14 @@
        
   </head>
   <body>
+    @if (auth()->user()->isKeyGenerator())
+      <main class="container py-4">
+        @include('dashboard.partials.key-generator')
+      </main>
+    @else
        @livewireStyles
     @livewireScripts
- 
+
     <div class="container-scroller">
       <!-- partial:partials/_navbar.html -->
       <nav class="navbar default-layout-navbar col-lg-12 col-12 p-0 fixed-top d-flex flex-row">
@@ -306,7 +311,7 @@
           </ul>
         </nav>
         <!-- partial -->
-         @livewire('dashboard.⚡index')
+         @livewire('dashboard.⚡index', ['generationTypes' => $generationTypes])
         <!-- main-panel ends -->
       </div>
       <!-- page-body-wrapper ends -->
@@ -566,5 +571,6 @@ function exportOrdersTableToExcel() {
     XLSX.writeFile(wb, filename);
 }
 </script>
+@endif
   </body>
 </html>
