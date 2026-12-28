@@ -13,7 +13,7 @@
 .mp-sum{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
 .mp-pill{padding:8px 14px;border-radius:12px;background:#fff;border:1px solid var(--line);font-size:14px;font-weight:700}
 .mp-pill b{font-size:18px;margin-right:4px}
-.mp-h{margin:22px 0 10px;font-size:16px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.mp-h{margin:22px 0 10px;font-size:16px;color:var(--muted)}
 .mp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
 .mp-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px}
 .mp-card.mp-off{background:#FBFAFC}

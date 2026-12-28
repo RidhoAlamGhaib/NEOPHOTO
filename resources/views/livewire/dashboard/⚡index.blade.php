@@ -866,7 +866,7 @@ public function frame($x): void
                                         <th class="th-fixed" rowspan="2">DATE</th>
                                         <th class="th-fixed" rowspan="2">DAY</th>
                                         @foreach ($allOutlets as $ol)
-                                            <th class="th-outlet sep" colspan="3">{{ strtoupper($ol) }}</th>
+                                            <th class="th-outlet sep" colspan="3">{{ $ol }}</th>
                                         @endforeach
                                     </tr>
                                     <tr>

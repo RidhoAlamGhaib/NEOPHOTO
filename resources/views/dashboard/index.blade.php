@@ -431,7 +431,7 @@ function exportTableToExcel() {
     const head1 = ['DATE', 'DAY'];
     const head2 = ['', ''];
     m.outlets.forEach(outlet => {
-        head1.push(outlet.toUpperCase(), '', '');
+        head1.push(outlet, '', '');
         head2.push('Daily', 'Settle', 'MTD');
     });
 
@@ -487,7 +487,7 @@ function sendToGoogleSheets() {
     const head1 = ['DATE', 'DAY'];
     const head2 = ['', ''];
     m.outlets.forEach(outlet => {
-        head1.push(outlet.toUpperCase(), '', '');
+        head1.push(outlet, '', '');
         head2.push('Daily', 'Settle', 'MTD');
     });
 
