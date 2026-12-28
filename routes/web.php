@@ -165,7 +165,7 @@ Route::get('/absen', fn () => view('attendance.absen'))
 // Foto absen tidak disimpan di docroot. Admin boleh melihat semuanya, karyawan
 // hanya fotonya sendiri; pengecekannya di controller.
 Route::get('/absen/foto/{attendance}/{which}', [AttendanceController::class, 'photo'])
-    ->whereIn('which', ['in', 'out'])
+    ->whereIn('which', ['in', 'break_out', 'break_in', 'out'])
     ->middleware(['auth', 'throttle:120,1,absen-foto'])
     ->name('attendance.photo');
 

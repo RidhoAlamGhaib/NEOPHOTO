@@ -83,7 +83,8 @@ it('shows the attendance page to a karyawan', function () {
         ->assertOk()
         ->assertSee('Budi')
         ->assertSee('Blok-M')
-        ->assertSee('Ambil Foto Selfie')
+        ->assertSee('Absen 1. Clock In')
+        ->assertSee('Ambil Foto')
         ->assertSee('Pilih shift dulu');
 });
 
@@ -93,7 +94,7 @@ it('records a clock in with timestamp and location for the logged in karyawan', 
     absen($user)
         ->call('setPosition', -6.2443, 106.8003, 12)
         ->call('setPhoto', selfieDataUrl())->call('submit')
-        ->assertSee('Absen masuk shift Pagi tercatat');
+        ->assertSee('Absen 1. Clock In shift Pagi tercatat');
 
     $row = Attendance::sole();
 
@@ -106,20 +107,30 @@ it('records a clock in with timestamp and location for the logged in karyawan', 
         ->and($row->clock_out_at)->toBeNull();
 });
 
-it('records a clock out on the second press of the same day', function () {
+it('records the full attendance progression with four selfies', function () {
     $user = karyawan();
 
     $component = absen($user);
 
     $component->call('setPosition', -6.2443, 106.8003, 10)->call('setPhoto', selfieDataUrl())->call('submit');
+    $component->call('setPhoto', selfieDataUrl())->call('submit')
+        ->assertSee('Absen 2. Break Time Out tercatat');
+    $component->assertSee('Absen 3. Break Time In');
+    $component->call('setPhoto', selfieDataUrl())->call('submit')
+        ->assertSee('Absen 3. Break Time In tercatat');
+    $component->assertSee('Absen 4. Clock Out');
     $component->call('setPosition', -6.2450, 106.8010, 15)
         ->call('setPhoto', selfieDataUrl())->call('submit')
-        ->assertSee('Absen pulang tercatat');
+        ->assertSee('Absen 4. Clock Out tercatat');
 
     $row = Attendance::sole();
 
     expect($row->clock_out_at)->not->toBeNull()
         ->and((float) $row->clock_out_lat)->toBe(-6.245)
+        ->and($row->break_out_at)->not->toBeNull()
+        ->and($row->break_out_photo_path)->toStartWith('absen/')
+        ->and($row->break_in_at)->not->toBeNull()
+        ->and($row->break_in_photo_path)->toStartWith('absen/')
         ->and(Attendance::count())->toBe(1);
 });
 
@@ -127,7 +138,7 @@ it('still records attendance when the browser refuses location', function () {
     absen(karyawan())
         ->call('setGeoDenied')
         ->call('setPhoto', selfieDataUrl())->call('submit')
-        ->assertSee('Absen masuk shift Pagi tercatat');
+        ->assertSee('Absen 1. Clock In shift Pagi tercatat');
 
     $row = Attendance::sole();
 
@@ -195,7 +206,7 @@ it('starts a new session instead of closing a session left open for days', funct
 
     absen($user)
         ->call('setPhoto', selfieDataUrl())->call('submit')
-        ->assertSee('Absen masuk shift Pagi tercatat');
+        ->assertSee('Absen 1. Clock In shift Pagi tercatat');
 
     expect(Attendance::count())->toBe(2);
 });
@@ -355,7 +366,7 @@ it('stores the selfie on the private disk and keeps the path', function () {
     absen($user)
         ->call('setPhoto', selfieDataUrl())
         ->call('submit')
-        ->assertSee('Absen masuk shift Pagi tercatat');
+        ->assertSee('Absen 1. Clock In shift Pagi tercatat');
 
     $row = Attendance::sole();
 
@@ -372,6 +383,8 @@ it('stores a second selfie when clocking out', function () {
 
     $component = absen($user);
 
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
     $component->call('setPhoto', selfieDataUrl())->call('submit');
     $component->call('setPhoto', selfieDataUrl())->call('submit');
 
@@ -484,10 +497,12 @@ it('saves the note the karyawan writes when clocking out', function () {
 
     $component = absen($user);
     $component->call('setPhoto', selfieDataUrl())->call('submit');
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
     $component->set('catatan', '  AC rusak dari siang  ')
         ->call('setPhoto', selfieDataUrl())
         ->call('submit')
-        ->assertSee('Absen pulang tercatat');
+        ->assertSee('Absen 4. Clock Out tercatat');
 
     expect(Attendance::sole()->clock_out_note)->toBe('AC rusak dari siang');
 });
@@ -496,6 +511,8 @@ it('leaves the note empty when the karyawan writes nothing', function () {
     $user = karyawan();
 
     $component = absen($user);
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
     $component->call('setPhoto', selfieDataUrl())->call('submit');
     $component->set('catatan', '   ')->call('setPhoto', selfieDataUrl())->call('submit');
 
@@ -506,6 +523,8 @@ it('refuses a note longer than five hundred characters', function () {
     $user = karyawan();
 
     $component = absen($user);
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
+    $component->call('setPhoto', selfieDataUrl())->call('submit');
     $component->call('setPhoto', selfieDataUrl())->call('submit');
     $component->set('catatan', str_repeat('a', 501))
         ->call('setPhoto', selfieDataUrl())

@@ -545,18 +545,18 @@ new class extends Component
                             <td class="num" style="white-space:nowrap">{{ $menit === null ? '—' : intdiv($menit, 60).'j '.($menit % 60).'m' }}</td>
                             <td>
                                 <div class="ab-thumbs">
-                                    @foreach (['in', 'out'] as $which)
+                                    @foreach (['in', 'break_out', 'break_in', 'out'] as $which)
                                         @if ($row->hasPhoto($which))
                                             <a href="{{ route('attendance.photo', [$row, $which]) }}"
                                                target="_blank" rel="noopener"
-                                               title="Foto {{ $which === 'in' ? 'masuk' : 'pulang' }}">
+                                               title="Foto {{ match ($which) { 'in' => 'Absen 1. Clock In', 'break_out' => 'Absen 2. Break Time Out', 'break_in' => 'Absen 3. Break Time In', 'out' => 'Absen 4. Clock Out' } }}">
                                                 <img class="ab-thumb" loading="lazy"
                                                      src="{{ route('attendance.photo', [$row, $which]) }}"
-                                                     alt="Foto {{ $which === 'in' ? 'masuk' : 'pulang' }}">
+                                                     alt="Foto absen {{ $which }}">
                                             </a>
                                         @endif
                                     @endforeach
-                                    @if (! $row->hasPhoto('in') && ! $row->hasPhoto('out'))
+                                    @if (! $row->hasPhoto('in') && ! $row->hasPhoto('break_out') && ! $row->hasPhoto('break_in') && ! $row->hasPhoto('out'))
                                         <span class="ab-dim">&mdash;</span>
                                     @endif
                                 </div>

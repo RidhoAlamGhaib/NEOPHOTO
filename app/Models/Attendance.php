@@ -20,6 +20,16 @@ class Attendance extends Model
         'clock_in_lng',
         'clock_in_accuracy',
         'clock_in_photo_path',
+        'break_out_at',
+        'break_out_lat',
+        'break_out_lng',
+        'break_out_accuracy',
+        'break_out_photo_path',
+        'break_in_at',
+        'break_in_lat',
+        'break_in_lng',
+        'break_in_accuracy',
+        'break_in_photo_path',
         'clock_out_at',
         'clock_out_lat',
         'clock_out_lng',
@@ -36,8 +46,12 @@ class Attendance extends Model
     {
         return [
             'clock_in_at' => 'datetime',
+            'break_out_at' => 'datetime',
+            'break_in_at' => 'datetime',
             'clock_out_at' => 'datetime',
             'clock_in_accuracy' => 'integer',
+            'break_out_accuracy' => 'integer',
+            'break_in_accuracy' => 'integer',
             'clock_out_accuracy' => 'integer',
             'late_minutes' => 'integer',
         ];
@@ -81,7 +95,12 @@ class Attendance extends Model
     /** Path selfie di disk privat, kosong kalau sesi itu belum ada fotonya. */
     public function photoPath(string $which = 'in'): ?string
     {
-        return $which === 'in' ? $this->clock_in_photo_path : $this->clock_out_photo_path;
+        return match ($which) {
+            'break_out' => $this->break_out_photo_path,
+            'break_in' => $this->break_in_photo_path,
+            'out' => $this->clock_out_photo_path,
+            default => $this->clock_in_photo_path,
+        };
     }
 
     public function hasPhoto(string $which = 'in'): bool
@@ -92,8 +111,18 @@ class Attendance extends Model
     /** Link peta untuk mengecek lokasi absen, kosong kalau GPS tidak terkirim. */
     public function mapsUrl(string $which = 'in'): ?string
     {
-        $lat = $which === 'in' ? $this->clock_in_lat : $this->clock_out_lat;
-        $lng = $which === 'in' ? $this->clock_in_lng : $this->clock_out_lng;
+        $lat = match ($which) {
+            'break_out' => $this->break_out_lat,
+            'break_in' => $this->break_in_lat,
+            'out' => $this->clock_out_lat,
+            default => $this->clock_in_lat,
+        };
+        $lng = match ($which) {
+            'break_out' => $this->break_out_lng,
+            'break_in' => $this->break_in_lng,
+            'out' => $this->clock_out_lng,
+            default => $this->clock_in_lng,
+        };
 
         if ($lat === null || $lng === null) {
             return null;

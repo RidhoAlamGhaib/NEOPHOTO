@@ -83,6 +83,36 @@ new class extends Component
         return auth()->user()?->openAttendance();
     }
 
+    /** Urutan absen yang berikutnya untuk sesi kerja yang sedang berjalan. */
+    public function attendanceStep(): string
+    {
+        $open = $this->openSession();
+
+        if ($open === null) {
+            return 'in';
+        }
+
+        if ($open->break_out_at === null) {
+            return 'break_out';
+        }
+
+        if ($open->break_in_at === null) {
+            return 'break_in';
+        }
+
+        return 'out';
+    }
+
+    public function attendanceStepLabel(): string
+    {
+        return match ($this->attendanceStep()) {
+            'in' => 'Absen 1. Clock In',
+            'break_out' => 'Absen 2. Break Time Out',
+            'break_in' => 'Absen 3. Break Time In',
+            'out' => 'Absen 4. Clock Out',
+        };
+    }
+
     /**
      * Riwayat absen milik karyawan yang sedang login, 30 hari terakhir.
      *
@@ -139,7 +169,7 @@ new class extends Component
 
         $now = Carbon::now();
         $open = $user->openAttendance($now);
-        $which = $open ? 'out' : 'in';
+        $which = $this->attendanceStep();
 
         $shift = null;
 
@@ -174,30 +204,62 @@ new class extends Component
         }
 
         if ($open) {
-            $catatan = trim($this->catatan);
+            if ($which === 'break_out') {
+                $open->update([
+                    'break_out_at' => $now,
+                    'break_out_lat' => $this->lat,
+                    'break_out_lng' => $this->lng,
+                    'break_out_accuracy' => $this->accuracy,
+                    'break_out_photo_path' => $photoPath,
+                ]);
+                $this->photo = '';
+                $this->resultKind = 'success';
+                $this->resultMessage = 'Absen 2. Break Time Out tercatat '.$now->format('H:i').'.';
 
-            $open->update([
-                'clock_out_at' => $now,
-                'clock_out_lat' => $this->lat,
-                'clock_out_lng' => $this->lng,
-                'clock_out_accuracy' => $this->accuracy,
-                'clock_out_photo_path' => $photoPath,
-                'clock_out_note' => $catatan === '' ? null : $catatan,
-            ]);
+                return;
+            }
 
-            $worked = $open->fresh()->workedMinutes() ?? 0;
+            if ($which === 'break_in') {
+                $open->update([
+                    'break_in_at' => $now,
+                    'break_in_lat' => $this->lat,
+                    'break_in_lng' => $this->lng,
+                    'break_in_accuracy' => $this->accuracy,
+                    'break_in_photo_path' => $photoPath,
+                ]);
+                $this->photo = '';
+                $this->resultKind = 'success';
+                $this->resultMessage = 'Absen 3. Break Time In tercatat '.$now->format('H:i').'.';
 
-            $this->photo = '';
-            $this->catatan = '';
-            $this->resultKind = 'success';
-            $this->resultMessage = sprintf(
-                'Absen pulang tercatat %s. Lama kerja %d jam %d menit.',
-                $now->format('H:i'),
-                intdiv($worked, 60),
-                $worked % 60,
-            );
+                return;
+            }
 
-            return;
+            if ($which === 'out') {
+                $catatan = trim($this->catatan);
+
+                $open->update([
+                    'clock_out_at' => $now,
+                    'clock_out_lat' => $this->lat,
+                    'clock_out_lng' => $this->lng,
+                    'clock_out_accuracy' => $this->accuracy,
+                    'clock_out_photo_path' => $photoPath,
+                    'clock_out_note' => $catatan === '' ? null : $catatan,
+                ]);
+
+                $worked = $open->fresh()->workedMinutes() ?? 0;
+
+                $this->photo = '';
+                $this->catatan = '';
+                $this->resultKind = 'success';
+                $this->resultMessage = sprintf(
+                    'Absen 4. Clock Out tercatat %s. Lama kerja %d jam %d menit.',
+                    $now->format('H:i'),
+                    intdiv($worked, 60),
+                    $worked % 60,
+                );
+
+                return;
+            }
         }
 
         Attendance::create([
@@ -216,7 +278,7 @@ new class extends Component
         $this->shiftId = null;
         $this->resultKind = 'success';
         $this->resultMessage = sprintf(
-            'Absen masuk shift %s tercatat %s. Selamat bekerja!',
+            'Absen 1. Clock In shift %s tercatat %s. Selamat bekerja!',
             $shift->nama,
             $now->format('H:i'),
         );
@@ -394,7 +456,7 @@ new class extends Component
             @if ($photo === '')
                 <label class="absen-shot" id="absen-shot-label">
                     <svg class="ic ic-lg"><use href="#ic-kamera"/></svg>
-                    <span>Ambil Foto Selfie</span>
+                    <span>{{ $this->attendanceStepLabel() }} &mdash; Ambil Foto</span>
                     <input type="file" accept="image/*" capture="user" id="absen-file">
                 </label>
                 <div class="absen-busy" id="absen-busy" style="display:none">Memproses foto&hellip;</div>
@@ -422,10 +484,10 @@ new class extends Component
                     Pilih shift dulu
                 @elseif ($photo === '')
                     <svg class="ic"><use href="#ic-kamera"/></svg>
-                    Ambil foto dulu
+                    {{ $this->attendanceStepLabel() }} &mdash; Ambil Foto
                 @else
-                    <svg class="ic"><use href="#{{ $open ? 'ic-pulang' : 'ic-masuk' }}"/></svg>
-                    {{ $open ? 'Absen Pulang' : 'Absen Masuk' }}
+                    <svg class="ic"><use href="#{{ $this->attendanceStep() === 'out' ? 'ic-pulang' : ($this->attendanceStep() === 'in' ? 'ic-masuk' : 'ic-jam') }}"/></svg>
+                    {{ $this->attendanceStepLabel() }}
                 @endif
             </span>
             <span wire:loading wire:target="submit">Menyimpan&hellip;</span>
@@ -481,16 +543,21 @@ new class extends Component
                             <td>{{ $row->clock_out_at?->format('H:i') ?? '—' }}</td>
                             <td class="absen-nowrap">{{ $menit === null ? '—' : intdiv($menit, 60).'j '.($menit % 60).'m' }}</td>
                             <td class="absen-nowrap">
-                                @foreach (['in' => 'masuk', 'out' => 'pulang'] as $which => $label)
+                                @foreach ([
+                                    'in' => 'Absen 1. Clock In',
+                                    'break_out' => 'Absen 2. Break Time Out',
+                                    'break_in' => 'Absen 3. Break Time In',
+                                    'out' => 'Absen 4. Clock Out',
+                                ] as $which => $label)
                                     @if ($row->hasPhoto($which))
                                         <a class="absen-photolink" target="_blank" rel="noopener"
                                            title="Foto {{ $label }}" aria-label="Foto {{ $label }}"
                                            href="{{ route('attendance.photo', [$row, $which]) }}">
-                                            <svg class="ic ic-sm"><use href="#ic-{{ $which === 'in' ? 'masuk' : 'pulang' }}"/></svg>
+                                            <svg class="ic ic-sm"><use href="#ic-{{ $which === 'out' ? 'pulang' : ($which === 'in' ? 'masuk' : 'jam') }}"/></svg>
                                         </a>
                                     @endif
                                 @endforeach
-                                @if (! $row->hasPhoto('in') && ! $row->hasPhoto('out'))
+                                @if (! $row->hasPhoto('in') && ! $row->hasPhoto('break_out') && ! $row->hasPhoto('break_in') && ! $row->hasPhoto('out'))
                                     <span class="absen-dim">&mdash;</span>
                                 @endif
                             </td>

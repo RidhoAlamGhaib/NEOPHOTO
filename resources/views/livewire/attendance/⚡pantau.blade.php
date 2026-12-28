@@ -338,10 +338,17 @@ new class extends Component
                                 @endif
                             </td>
                             <td>
-                                @if ($sesi?->hasPhoto('in'))
-                                    <img class="pt-thumb" alt="Selfie absen masuk {{ $row['user']->name }}"
-                                         src="{{ route('attendance.photo', [$sesi, 'in']) }}">
-                                @else
+                                @php($attendancePhotos = $sesi ? ['in', 'break_out', 'break_in', 'out'] : [])
+                                @foreach ($attendancePhotos as $which)
+                                    @if ($sesi->hasPhoto($which))
+                                        <a href="{{ route('attendance.photo', [$sesi, $which]) }}" target="_blank" rel="noopener"
+                                           title="Foto {{ match ($which) { 'in' => 'Absen 1. Clock In', 'break_out' => 'Absen 2. Break Time Out', 'break_in' => 'Absen 3. Break Time In', 'out' => 'Absen 4. Clock Out' } }}">
+                                            <img class="pt-thumb" alt="Foto absen {{ $which }} {{ $row['user']->name }}"
+                                                 src="{{ route('attendance.photo', [$sesi, $which]) }}">
+                                        </a>
+                                    @endif
+                                @endforeach
+                                @if (! $sesi || collect($attendancePhotos)->every(fn (string $which): bool => ! $sesi->hasPhoto($which)))
                                     <span class="pt-dim">—</span>
                                 @endif
                             </td>
