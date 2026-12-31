@@ -24,12 +24,25 @@ new class extends Component
 
     public string $email = '';
 
+    public string $phone = '';
+
     public string $password = '';
 
     public string $outlet = '';
 
-
     public bool $isActive = true;
+
+    public string $editName = '';
+
+    public string $editEmail = '';
+
+    public string $editPhone = '';
+
+    public string $editPassword = '';
+
+    public string $editOutlet = '';
+
+    public bool $editIsActive = true;
 
     /**
      * Jam masuk tiap shift, dipakai form pengaturan shift.
@@ -155,21 +168,30 @@ new class extends Component
         $user = User::where('role', User::ROLE_KARYAWAN)->findOrFail($id);
 
         $this->editingId = $user->id;
-        $this->name = $user->name;
-        $this->email = $user->email;
-        $this->password = '';
-        $this->outlet = $user->outlet ?? '';
-        $this->isActive = (bool) $user->is_active;
+        $this->editName = $user->name;
+        $this->editEmail = $user->email;
+        $this->editPhone = $user->phone ?? '';
+        $this->editPassword = '';
+        $this->editOutlet = $user->outlet ?? '';
+        $this->editIsActive = (bool) $user->is_active;
         $this->flash = '';
         $this->resetErrorBag();
     }
 
     public function resetForm(): void
     {
-        $this->reset('editingId', 'name', 'email', 'password', 'isActive');
+        $this->reset('name', 'email', 'phone', 'password', 'isActive');
         $this->isActive = true;
         $this->outlet = Outlet::activeNames()[0] ?? '';
         $this->resetErrorBag();
+    }
+
+    public function cancelEdit(): void
+    {
+        $this->reset('editingId', 'editName', 'editEmail', 'editPhone', 'editPassword', 'editOutlet', 'editIsActive');
+        $this->editIsActive = true;
+        $this->resetErrorBag();
+        $this->dispatch('employee-edit-closed');
     }
 
     public function save(): void
@@ -178,37 +200,69 @@ new class extends Component
             'name' => ['required', 'string', 'max:255'],
             'email' => [
                 'required', 'email', 'max:255',
-                Rule::unique('users', 'email')->ignore($this->editingId),
+                Rule::unique('users', 'email'),
             ],
-            // Password wajib untuk akun baru, opsional saat mengedit.
-            'password' => [$this->editingId === null ? 'required' : 'nullable', 'string', 'min:8'],
+            'phone' => ['nullable', 'string', 'max:30'],
+            'password' => ['required', 'string', 'min:8'],
             'outlet' => ['required', 'string', Rule::in(Outlet::activeNames())],
+            'isActive' => ['required', 'boolean'],
         ], [], [
-            'name' => 'nama', 'email' => 'email', 'password' => 'password',
-            'outlet' => 'outlet',
+            'name' => 'nama', 'email' => 'email', 'phone' => 'nomor telepon',
+            'password' => 'password', 'outlet' => 'outlet', 'isActive' => 'status',
         ]);
 
         $attributes = [
             'name' => $validated['name'],
             'email' => $validated['email'],
+            'phone' => $validated['phone'] === '' || $validated['phone'] === null ? null : $validated['phone'],
             'outlet' => $validated['outlet'],
             'role' => User::ROLE_KARYAWAN,
-            'is_active' => $this->isActive,
+            'is_active' => $validated['isActive'],
         ];
 
-        if ($validated['password'] !== '') {
-            $attributes['password'] = $validated['password'];
-        }
-
-        if ($this->editingId === null) {
-            User::create($attributes);
-            $this->flash = 'Akun karyawan dibuat. Kasih email dan password ini ke karyawannya.';
-        } else {
-            User::where('role', User::ROLE_KARYAWAN)->findOrFail($this->editingId)->update($attributes);
-            $this->flash = 'Data karyawan diperbarui.';
-        }
+        $attributes['password'] = $validated['password'];
+        User::create($attributes);
+        $this->flash = 'Akun karyawan dibuat. Kasih email dan password ini ke karyawannya.';
 
         $this->resetForm();
+    }
+
+    public function saveEdit(): void
+    {
+        abort_if($this->editingId === null, 404);
+
+        $user = User::where('role', User::ROLE_KARYAWAN)->findOrFail($this->editingId);
+        $validated = $this->validate([
+            'editName' => ['required', 'string', 'max:255'],
+            'editEmail' => [
+                'required', 'email', 'max:255',
+                Rule::unique('users', 'email')->ignore($user->id),
+            ],
+            'editPhone' => ['nullable', 'string', 'max:30'],
+            'editPassword' => ['nullable', 'string', 'min:8'],
+            'editOutlet' => ['required', 'string', Rule::in(Outlet::activeNames())],
+            'editIsActive' => ['required', 'boolean'],
+        ], [], [
+            'editName' => 'nama', 'editEmail' => 'email', 'editPhone' => 'nomor telepon',
+            'editPassword' => 'password', 'editOutlet' => 'outlet', 'editIsActive' => 'status',
+        ]);
+
+        $attributes = [
+            'name' => $validated['editName'],
+            'email' => $validated['editEmail'],
+            'phone' => $validated['editPhone'] === '' || $validated['editPhone'] === null ? null : $validated['editPhone'],
+            'outlet' => $validated['editOutlet'],
+            'is_active' => $validated['editIsActive'],
+        ];
+        $password = $validated['editPassword'] ?? '';
+
+        if ($password !== '') {
+            $attributes['password'] = $password;
+        }
+
+        $user->update($attributes);
+        $this->flash = 'Data karyawan diperbarui.';
+        $this->cancelEdit();
     }
 
     // ── Pengaturan shift ───────────────────────────────────────────────────
@@ -309,6 +363,7 @@ new class extends Component
         .ab-note .ic{margin-top:1px}
         .ab-link{display:inline-flex;align-items:center;gap:4px;text-decoration:none}
         .ab-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+        .ab [x-cloak]{display:none!important}
         @media (max-width:640px){
             .ab-f{min-width:100%}
             .ab-card{padding:14px}
@@ -364,7 +419,7 @@ new class extends Component
             <table class="ab-t">
                 <thead>
                     <tr>
-                        <th>Nama</th><th>Outlet</th><th>Shift</th>
+                        <th>Nama</th><th>No. Telepon</th><th>Outlet</th><th>Shift</th>
                         <th>Hari</th><th>Jam Kerja</th><th>Telat</th><th></th>
                     </tr>
                 </thead>
@@ -381,6 +436,7 @@ new class extends Component
                                     <span class="ab-tag open">{{ $row['open'] }} belum pulang</span>
                                 @endif
                             </td>
+                            <td>{{ $row['user']->phone ?: '—' }}</td>
                             <td>{{ $row['user']->outlet }}</td>
                             <td>
                                 @forelse ($row['shifts'] as $namaShift => $jumlah)
@@ -399,14 +455,73 @@ new class extends Component
                                 @endif
                             </td>
                             <td style="text-align:right">
-                                <button class="ab-btn ghost" wire:click="edit({{ $row['user']->id }})">Ubah</button>
+                                <button class="ab-btn ghost" wire:click="edit({{ $row['user']->id }})"
+                                        x-on:click="$dispatch('employee-edit-open')">Ubah</button>
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="ab-empty">Belum ada karyawan di filter ini.</td></tr>
+                        <tr><td colspan="8" class="ab-empty">Belum ada karyawan di filter ini.</td></tr>
                     @endforelse
                 </tbody>
             </table>
+        </div>
+    </div>
+
+    <div class="ab-card" x-data="{ open: false }"
+         x-on:employee-edit-open.window="open = true"
+         x-on:employee-edit-closed.window="open = false"
+         x-show="open" x-cloak>
+        <h2 class="ab-h"><svg class="ic"><use href="#ic-orang"/></svg> Ubah akun karyawan</h2>
+        <p class="ab-hint">Perbarui data karyawan. Kosongkan password jika tidak ingin menggantinya.</p>
+
+        <div class="ab-row">
+            <div class="ab-f">
+                <label for="ab-edit-name">Nama</label>
+                <input id="ab-edit-name" type="text" wire:model="editName" placeholder="Budi">
+                @error('editName') <span class="ab-err">{{ $message }}</span> @enderror
+            </div>
+            <div class="ab-f">
+                <label for="ab-edit-email">Email</label>
+                <input id="ab-edit-email" type="email" wire:model="editEmail" placeholder="budi@neophoto.id">
+                @error('editEmail') <span class="ab-err">{{ $message }}</span> @enderror
+            </div>
+            <div class="ab-f">
+                <label for="ab-edit-phone">Nomor telepon</label>
+                <input id="ab-edit-phone" type="tel" maxlength="30" wire:model="editPhone"
+                       placeholder="08xxxxxxxxxx" autocomplete="tel">
+                @error('editPhone') <span class="ab-err">{{ $message }}</span> @enderror
+            </div>
+        </div>
+
+        <div class="ab-row" style="margin-top:12px">
+            <div class="ab-f">
+                <label for="ab-edit-password">Password (isi kalau mau diganti)</label>
+                <input id="ab-edit-password" type="password" wire:model="editPassword"
+                       placeholder="min. 8 karakter" autocomplete="new-password">
+                @error('editPassword') <span class="ab-err">{{ $message }}</span> @enderror
+            </div>
+            <div class="ab-f">
+                <label for="ab-edit-out">Outlet</label>
+                <select id="ab-edit-out" wire:model="editOutlet">
+                    @foreach ($this->outletChoices() as $o)
+                        <option value="{{ $o }}">{{ $o }}</option>
+                    @endforeach
+                </select>
+                @error('editOutlet') <span class="ab-err">{{ $message }}</span> @enderror
+            </div>
+            <div class="ab-f">
+                <label class="ab-chk">
+                    <input type="checkbox" wire:model="editIsActive">
+                    <span>Aktif</span>
+                </label>
+                @error('editIsActive') <span class="ab-err">{{ $message }}</span> @enderror
+            </div>
+        </div>
+
+        <div class="ab-acts">
+            <button class="ab-btn" wire:click="saveEdit" wire:loading.attr="disabled">Simpan Perubahan</button>
+            <button class="ab-btn ghost" wire:click="cancelEdit"
+                    x-on:click="$dispatch('employee-edit-closed')">Batal</button>
         </div>
     </div>
 
@@ -451,10 +566,7 @@ new class extends Component
 
     {{-- ── Form akun karyawan ──────────────────────────────────────────── --}}
     <div class="ab-card">
-        <h2 class="ab-h">
-            <svg class="ic"><use href="#ic-orang"/></svg>
-            {{ $editingId ? 'Ubah akun karyawan' : 'Tambah akun karyawan' }}
-        </h2>
+        <h2 class="ab-h"><svg class="ic"><use href="#ic-orang"/></svg> Tambah akun karyawan</h2>
         <p class="ab-hint">
             Karyawan login di <strong>/absen</strong> pakai email dan password ini. Akun karyawan tidak
             bisa membuka halaman produk atau penjualan. Shift tidak diatur di sini: karyawan sendiri
@@ -473,13 +585,19 @@ new class extends Component
                 @error('email') <span class="ab-err">{{ $message }}</span> @enderror
             </div>
             <div class="ab-f">
-                <label for="ab-pass">Password {{ $editingId ? '(isi kalau mau diganti)' : '' }}</label>
+                <label for="ab-pass">Password</label>
                 <input id="ab-pass" type="text" wire:model="password" placeholder="min. 8 karakter">
                 @error('password') <span class="ab-err">{{ $message }}</span> @enderror
             </div>
         </div>
 
         <div class="ab-row" style="margin-top:12px">
+            <div class="ab-f">
+                <label for="ab-phone">Nomor telepon</label>
+                <input id="ab-phone" type="tel" maxlength="30" wire:model="phone"
+                       placeholder="08xxxxxxxxxx" autocomplete="tel">
+                @error('phone') <span class="ab-err">{{ $message }}</span> @enderror
+            </div>
             <div class="ab-f">
                 <label for="ab-out">Outlet</label>
                 <select id="ab-out" wire:model="outlet">
@@ -499,11 +617,8 @@ new class extends Component
 
         <div class="ab-acts">
             <button class="ab-btn" wire:click="save" wire:loading.attr="disabled">
-                {{ $editingId ? 'Simpan Perubahan' : 'Tambah Karyawan' }}
+                Tambah Karyawan
             </button>
-            @if ($editingId)
-                <button class="ab-btn ghost" wire:click="resetForm">Batal</button>
-            @endif
         </div>
     </div>
 
@@ -547,11 +662,11 @@ new class extends Component
                                 <div class="ab-thumbs">
                                     @foreach (['in', 'break_out', 'break_in', 'out'] as $which)
                                         @if ($row->hasPhoto($which))
-                                            <a href="{{ route('attendance.photo', [$row, $which]) }}"
+                                            <a href="{{ $row->photoUrl($which) }}"
                                                target="_blank" rel="noopener"
                                                title="Foto {{ match ($which) { 'in' => 'Absen 1. Clock In', 'break_out' => 'Absen 2. Break Time Out', 'break_in' => 'Absen 3. Break Time In', 'out' => 'Absen 4. Clock Out' } }}">
                                                 <img class="ab-thumb" loading="lazy"
-                                                     src="{{ route('attendance.photo', [$row, $which]) }}"
+                                                     src="{{ $row->photoUrl($which) }}"
                                                      alt="Foto absen {{ $which }}">
                                             </a>
                                         @endif

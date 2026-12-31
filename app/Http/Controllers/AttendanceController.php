@@ -42,7 +42,7 @@ class AttendanceController extends Controller
 
         return response((string) $photos->contents($path), 200, [
             'Content-Type' => 'image/jpeg',
-            'Cache-Control' => 'private, max-age=3600',
+            'Cache-Control' => 'private, no-store',
             'Content-Disposition' => 'inline; filename="absen-'.$attendance->id.'-'.$which.'.jpg"',
         ]);
     }
@@ -113,20 +113,20 @@ class AttendanceController extends Controller
                         $row->clock_in_lng ?? '',
                         $row->clock_in_accuracy ?? '',
                         $row->mapsUrl('in') ?? '',
-                        $row->hasPhoto('in') ? route('attendance.photo', [$row, 'in']) : '',
+                        $row->photoUrl('in') ?? '',
                         $row->break_out_at?->format('H:i:s') ?? '',
                         $row->break_out_accuracy ?? '',
                         $row->mapsUrl('break_out') ?? '',
-                        $row->hasPhoto('break_out') ? route('attendance.photo', [$row, 'break_out']) : '',
+                        $row->photoUrl('break_out') ?? '',
                         $row->break_in_at?->format('H:i:s') ?? '',
                         $row->break_in_accuracy ?? '',
                         $row->mapsUrl('break_in') ?? '',
-                        $row->hasPhoto('break_in') ? route('attendance.photo', [$row, 'break_in']) : '',
+                        $row->photoUrl('break_in') ?? '',
                         $row->clock_out_lat ?? '',
                         $row->clock_out_lng ?? '',
                         $row->clock_out_accuracy ?? '',
                         $row->mapsUrl('out') ?? '',
-                        $row->hasPhoto('out') ? route('attendance.photo', [$row, 'out']) : '',
+                        $row->photoUrl('out') ?? '',
                         $row->clock_out_note ?? '',
                     ]);
                 }

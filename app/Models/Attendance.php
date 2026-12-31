@@ -108,6 +108,17 @@ class Attendance extends Model
         return ! empty($this->photoPath($which));
     }
 
+    public function photoUrl(string $which = 'in'): ?string
+    {
+        $path = $this->photoPath($which);
+
+        if ($path === null) {
+            return null;
+        }
+
+        return route('attendance.photo', [$this, $which]).'?v='.hash('sha256', $path);
+    }
+
     /** Link peta untuk mengecek lokasi absen, kosong kalau GPS tidak terkirim. */
     public function mapsUrl(string $which = 'in'): ?string
     {

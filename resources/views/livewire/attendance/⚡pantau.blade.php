@@ -341,10 +341,10 @@ new class extends Component
                                 @php($attendancePhotos = $sesi ? ['in', 'break_out', 'break_in', 'out'] : [])
                                 @foreach ($attendancePhotos as $which)
                                     @if ($sesi->hasPhoto($which))
-                                        <a href="{{ route('attendance.photo', [$sesi, $which]) }}" target="_blank" rel="noopener"
+                                        <a href="{{ $sesi->photoUrl($which) }}" target="_blank" rel="noopener"
                                            title="Foto {{ match ($which) { 'in' => 'Absen 1. Clock In', 'break_out' => 'Absen 2. Break Time Out', 'break_in' => 'Absen 3. Break Time In', 'out' => 'Absen 4. Clock Out' } }}">
                                             <img class="pt-thumb" alt="Foto absen {{ $which }} {{ $row['user']->name }}"
-                                                 src="{{ route('attendance.photo', [$sesi, $which]) }}">
+                                                 src="{{ $sesi->photoUrl($which) }}">
                                         </a>
                                     @endif
                                 @endforeach

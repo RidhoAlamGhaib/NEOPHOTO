@@ -1,7 +1,9 @@
 <?php
 
+use App\Exceptions\AttendancePhotoException;
 use App\Models\Attendance;
 use App\Models\Shift;
+use App\Models\User;
 use App\Services\AttendancePhotoStorage;
 use Illuminate\Support\Carbon;
 use Livewire\Component;
@@ -22,6 +24,10 @@ new class extends Component
 
     /** Selfie hasil kompresi di HP, berupa data URL JPEG. */
     public string $photo = '';
+
+    public ?int $retakeAttendanceId = null;
+
+    public string $retakeWhich = '';
 
     /**
      * Shift yang dipilih karyawan untuk absen masuk kali ini. Sengaja tidak
@@ -83,6 +89,16 @@ new class extends Component
         return auth()->user()?->openAttendance();
     }
 
+    private function editableAttendance(User $user): ?Attendance
+    {
+        return $user->openAttendance()
+            ?? $user->attendances()
+                ->where('clock_in_at', '>=', Carbon::now()->subDays(30))
+                ->latest('clock_in_at')
+                ->latest('id')
+                ->first();
+    }
+
     /** Urutan absen yang berikutnya untuk sesi kerja yang sedang berjalan. */
     public function attendanceStep(): string
     {
@@ -113,6 +129,67 @@ new class extends Component
         };
     }
 
+    public function photoActionLabel(): string
+    {
+        if ($this->retakeAttendanceId !== null) {
+            return match ($this->retakeWhich) {
+                'in' => 'Absen 1. Clock In',
+                'break_out' => 'Absen 2. Break Time Out',
+                'break_in' => 'Absen 3. Break Time In',
+                'out' => 'Absen 4. Clock Out',
+                default => 'Foto Absen',
+            };
+        }
+
+        return $this->attendanceStepLabel();
+    }
+
+    public function startPhotoRetake(int $attendanceId, string $which): void
+    {
+        $user = auth()->user();
+        $timestampColumn = match ($which) {
+            'in' => 'clock_in_at',
+            'break_out' => 'break_out_at',
+            'break_in' => 'break_in_at',
+            'out' => 'clock_out_at',
+            default => null,
+        };
+
+        if ($user === null || ! $user->isKaryawan() || $timestampColumn === null) {
+            $this->resultKind = 'error';
+            $this->resultMessage = 'Foto absen tidak dapat diubah.';
+
+            return;
+        }
+
+        $attendance = $this->editableAttendance($user);
+
+        if (
+            $attendance === null
+            || $attendance->id !== $attendanceId
+            || $attendance->{$timestampColumn} === null
+        ) {
+            $this->resultKind = 'error';
+            $this->resultMessage = 'Foto absen tidak dapat diubah.';
+
+            return;
+        }
+
+        $this->retakeAttendanceId = $attendance->id;
+        $this->retakeWhich = $which;
+        $this->photo = '';
+        $this->resultMessage = '';
+        $this->resultKind = '';
+        $this->dispatch('attendance-photo-retake-started');
+    }
+
+    public function cancelPhotoRetake(): void
+    {
+        $this->retakeAttendanceId = null;
+        $this->retakeWhich = '';
+        $this->photo = '';
+    }
+
     /**
      * Riwayat absen milik karyawan yang sedang login, 30 hari terakhir.
      *
@@ -124,6 +201,7 @@ new class extends Component
             ->attendances()
             ->where('clock_in_at', '>=', Carbon::now()->subDays(30))
             ->orderByDesc('clock_in_at')
+            ->orderByDesc('id')
             ->limit(31)
             ->get();
     }
@@ -167,6 +245,53 @@ new class extends Component
             return;
         }
 
+        if ($this->retakeAttendanceId !== null) {
+            $timestampColumn = match ($this->retakeWhich) {
+                'in' => 'clock_in_at',
+                'break_out' => 'break_out_at',
+                'break_in' => 'break_in_at',
+                'out' => 'clock_out_at',
+                default => null,
+            };
+
+            $attendance = $timestampColumn === null
+                ? null
+                : $this->editableAttendance($user);
+
+            if (
+                $attendance === null
+                || $attendance->id !== $this->retakeAttendanceId
+                || $attendance->{$timestampColumn} === null
+            ) {
+                $this->resultKind = 'error';
+                $this->resultMessage = 'Foto absen tidak dapat diubah.';
+                $this->photo = '';
+                $this->retakeAttendanceId = null;
+                $this->retakeWhich = '';
+
+                return;
+            }
+
+            try {
+                $photos->replace($attendance, $this->retakeWhich, $this->photo);
+            } catch (AttendancePhotoException $e) {
+                $this->resultKind = 'error';
+                $this->resultMessage = $e->getMessage();
+                $this->photo = '';
+
+                return;
+            }
+
+            $label = $this->photoActionLabel();
+            $this->photo = '';
+            $this->retakeAttendanceId = null;
+            $this->retakeWhich = '';
+            $this->resultKind = 'success';
+            $this->resultMessage = 'Foto '.$label.' berhasil diperbarui.';
+
+            return;
+        }
+
         $now = Carbon::now();
         $open = $user->openAttendance($now);
         $which = $this->attendanceStep();
@@ -194,8 +319,8 @@ new class extends Component
         // Foto disimpan lebih dulu: kalau gagal, tidak ada absen setengah jadi
         // yang tercatat tanpa bukti foto.
         try {
-            $photoPath = $photos->store($this->photo, $user->id, $which, $now);
-        } catch (RuntimeException $e) {
+            $photoPath = $photos->store($this->photo, $user->id, $which, $now, $open);
+        } catch (AttendancePhotoException $e) {
             $this->resultKind = 'error';
             $this->resultMessage = $e->getMessage();
             $this->photo = '';
@@ -368,13 +493,26 @@ new class extends Component
         .absen-h2 .ic{color:var(--pink)}
         .absen-geo .ic{color:inherit}
         .absen-alert{display:flex;align-items:flex-start;gap:9px}
+        .absen-retake-cancel{margin-left:auto;padding:4px 10px;border:1px solid #A7E8CC;border-radius:8px;
+            background:#fff;color:var(--ok);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
         .absen-photolink{display:inline-flex;align-items:center;gap:4px;text-decoration:none;
             padding:3px}
+        .absen-photo-retake{margin:2px;padding:3px 7px;border:1px solid var(--line);border-radius:8px;
+            background:#fff;color:var(--pink);font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+        .absen-photo-retake-list{display:flex;flex-wrap:wrap;gap:6px}
     </style>
 
     @include('attendance.partials.icons')
 
     @php($open = $this->openSession())
+    @php($riwayat = $this->riwayat())
+    @php($editableAttendance = $open ?? $riwayat->first())
+    @php($photoSteps = [
+        'in' => ['label' => 'Absen 1. Clock In', 'at' => 'clock_in_at'],
+        'break_out' => ['label' => 'Absen 2. Break Time Out', 'at' => 'break_out_at'],
+        'break_in' => ['label' => 'Absen 3. Break Time In', 'at' => 'break_in_at'],
+        'out' => ['label' => 'Absen 4. Clock Out', 'at' => 'clock_out_at'],
+    ])
     @php($ringkasan = $this->ringkasan())
 
     <div class="absen-card">
@@ -415,7 +553,12 @@ new class extends Component
             <p class="absen-sub">Masuk sejak <strong>{{ $open->clock_in_at->format('H:i') }}</strong>.</p>
         @endif
 
-        @if ($open)
+        @if ($retakeAttendanceId !== null)
+            <div class="absen-alert absen-ok">
+                <span>Mengganti foto: <strong>{{ $this->photoActionLabel() }}</strong></span>
+                <button type="button" class="absen-retake-cancel" wire:click="cancelPhotoRetake">Batal</button>
+            </div>
+        @elseif ($open)
             <div class="absen-field">
                 <label class="absen-label" for="absen-catatan">
                     <svg class="ic ic-sm"><use href="#ic-catatan"/></svg>
@@ -456,7 +599,7 @@ new class extends Component
             @if ($photo === '')
                 <label class="absen-shot" id="absen-shot-label">
                     <svg class="ic ic-lg"><use href="#ic-kamera"/></svg>
-                    <span>{{ $this->attendanceStepLabel() }} &mdash; Ambil Foto</span>
+                    <span>{{ $this->photoActionLabel() }} &mdash; Ambil Foto</span>
                     <input type="file" accept="image/*" capture="user" id="absen-file">
                 </label>
                 <div class="absen-busy" id="absen-busy" style="display:none">Memproses foto&hellip;</div>
@@ -472,7 +615,7 @@ new class extends Component
             @endif
         </div>
 
-        @php($belumPilihShift = ! $open && $shiftId === null)
+        @php($belumPilihShift = $retakeAttendanceId === null && ! $open && $shiftId === null)
 
         <button class="absen-btn {{ $open ? 'out' : '' }}"
                 wire:click="submit" wire:loading.attr="disabled"
@@ -484,14 +627,31 @@ new class extends Component
                     Pilih shift dulu
                 @elseif ($photo === '')
                     <svg class="ic"><use href="#ic-kamera"/></svg>
-                    {{ $this->attendanceStepLabel() }} &mdash; Ambil Foto
+                    {{ $this->photoActionLabel() }} &mdash; Ambil Foto
                 @else
-                    <svg class="ic"><use href="#{{ $this->attendanceStep() === 'out' ? 'ic-pulang' : ($this->attendanceStep() === 'in' ? 'ic-masuk' : 'ic-jam') }}"/></svg>
-                    {{ $this->attendanceStepLabel() }}
+                    <svg class="ic"><use href="#{{ $retakeAttendanceId !== null ? 'ic-ulangi' : ($this->attendanceStep() === 'out' ? 'ic-pulang' : ($this->attendanceStep() === 'in' ? 'ic-masuk' : 'ic-jam')) }}"/></svg>
+                    {{ $retakeAttendanceId !== null ? 'Simpan Foto Ulang' : $this->attendanceStepLabel() }}
                 @endif
             </span>
             <span wire:loading wire:target="submit">Menyimpan&hellip;</span>
         </button>
+
+        @if ($open && $editableAttendance)
+            <div class="absen-field">
+                <span class="absen-label">Ganti foto di shift ini</span>
+                <div class="absen-photo-retake-list">
+                    @foreach ($photoSteps as $which => $step)
+                        @if ($editableAttendance->{$step['at']} !== null)
+                            <button type="button" class="absen-photo-retake"
+                                    title="Ganti foto {{ $step['label'] }}"
+                                    wire:click="startPhotoRetake({{ $editableAttendance->id }}, '{{ $which }}')">
+                                Ganti {{ $step['label'] }}
+                            </button>
+                        @endif
+                    @endforeach
+                </div>
+            </div>
+        @endif
 
         <p class="absen-note">Waktu dan lokasi dicatat otomatis saat tombol ditekan.</p>
     </div>
@@ -509,8 +669,6 @@ new class extends Component
         </div>
 
         <h2 class="absen-h2"><svg class="ic"><use href="#ic-daftar"/></svg> Riwayat 30 hari terakhir</h2>
-
-        @php($riwayat = $this->riwayat())
 
         @if ($riwayat->isEmpty())
             <p class="absen-empty">Belum ada catatan absen.</p>
@@ -543,23 +701,22 @@ new class extends Component
                             <td>{{ $row->clock_out_at?->format('H:i') ?? '—' }}</td>
                             <td class="absen-nowrap">{{ $menit === null ? '—' : intdiv($menit, 60).'j '.($menit % 60).'m' }}</td>
                             <td class="absen-nowrap">
-                                @foreach ([
-                                    'in' => 'Absen 1. Clock In',
-                                    'break_out' => 'Absen 2. Break Time Out',
-                                    'break_in' => 'Absen 3. Break Time In',
-                                    'out' => 'Absen 4. Clock Out',
-                                ] as $which => $label)
+                                @foreach ($photoSteps as $which => $step)
                                     @if ($row->hasPhoto($which))
                                         <a class="absen-photolink" target="_blank" rel="noopener"
-                                           title="Foto {{ $label }}" aria-label="Foto {{ $label }}"
-                                           href="{{ route('attendance.photo', [$row, $which]) }}">
+                                           title="Lihat foto {{ $step['label'] }}" aria-label="Lihat foto {{ $step['label'] }}"
+                                           href="{{ $row->photoUrl($which) }}">
                                             <svg class="ic ic-sm"><use href="#ic-{{ $which === 'out' ? 'pulang' : ($which === 'in' ? 'masuk' : 'jam') }}"/></svg>
                                         </a>
                                     @endif
+                                    @if (! $open && $editableAttendance?->is($row) && $row->{$step['at']} !== null)
+                                        <button type="button" class="absen-photo-retake"
+                                                title="Ganti foto {{ $step['label'] }}"
+                                                wire:click="startPhotoRetake({{ $row->id }}, '{{ $which }}')">
+                                            {{ $row->hasPhoto($which) ? 'Ganti' : 'Tambah' }}
+                                        </button>
+                                    @endif
                                 @endforeach
-                                @if (! $row->hasPhoto('in') && ! $row->hasPhoto('break_out') && ! $row->hasPhoto('break_in') && ! $row->hasPhoto('out'))
-                                    <span class="absen-dim">&mdash;</span>
-                                @endif
                             </td>
                         </tr>
                         @if ($row->clock_out_note)
@@ -587,6 +744,10 @@ new class extends Component
         const ABSEN_QUALITY  = 0.85;
 
         document.addEventListener('livewire:initialized', () => {
+            Livewire.on('attendance-photo-retake-started', () => {
+                document.getElementById('absen-cam')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+
             if (!navigator.geolocation) {
                 @this.call('setGeoDenied');
             } else {

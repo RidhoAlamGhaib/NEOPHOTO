@@ -132,6 +132,16 @@ it('records the full attendance progression with four selfies', function () {
         ->and($row->break_in_at)->not->toBeNull()
         ->and($row->break_in_photo_path)->toStartWith('absen/')
         ->and(Attendance::count())->toBe(1);
+
+    $photoPaths = [
+        $row->clock_in_photo_path,
+        $row->break_out_photo_path,
+        $row->break_in_photo_path,
+        $row->clock_out_photo_path,
+    ];
+
+    expect($row->clock_in_photo_path)->toStartWith("absen/{$user->id}/shift-")
+        ->and(collect($photoPaths)->map(fn (string $path): string => dirname($path))->unique())->toHaveCount(1);
 });
 
 it('still records attendance when the browser refuses location', function () {
@@ -251,17 +261,80 @@ it('creates a karyawan account from the dashboard', function () {
         ->test('attendance.⚡dashboard')
         ->set('name', 'Budi')
         ->set('email', 'budi@neophoto.test')
+        ->set('phone', '081234567890')
         ->set('password', 'rahasia123')
         ->set('outlet', 'Gandaria City')
         ->call('save')
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertSee('No. Telepon')
+        ->assertSee('081234567890');
 
     $user = User::where('email', 'budi@neophoto.test')->sole();
 
     expect($user->role)->toBe(User::ROLE_KARYAWAN)
         ->and($user->outlet)->toBe('Gandaria City')
+        ->and($user->phone)->toBe('081234567890')
         ->and($user->is_active)->toBeTrue()
         ->and(Hash::check('rahasia123', $user->password))->toBeTrue();
+});
+
+it('edits a karyawan below the table using a separate form and closes it after saving', function () {
+    $user = karyawan([
+        'name' => 'Budi',
+        'email' => 'budi@neophoto.test',
+        'phone' => '081234567890',
+    ]);
+    $component = Livewire::actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->test('attendance.⚡dashboard')
+        ->assertSee('x-show="open"', false)
+        ->assertSee('x-cloak', false)
+        ->assertSee('x-on:click="$dispatch(\'employee-edit-open\')"', false)
+        ->assertSee('x-on:click="$dispatch(\'employee-edit-closed\')"', false)
+        ->set('name', 'Draft karyawan baru')
+        ->call('edit', $user->id)
+        ->assertSet('name', 'Draft karyawan baru')
+        ->assertSet('editName', 'Budi')
+        ->assertSet('editPhone', '081234567890')
+        ->assertSee('Ubah akun karyawan')
+        ->assertSee('Tambah akun karyawan');
+
+    $html = $component->html();
+    $tablePosition = strpos($html, 'Rekap per karyawan');
+    $editFormPosition = strpos($html, 'Ubah akun karyawan');
+    $shiftSettingsPosition = strpos($html, 'Jam shift');
+
+    expect($tablePosition)->toBeInt()
+        ->and($editFormPosition)->toBeInt()
+        ->and($shiftSettingsPosition)->toBeInt()
+        ->and($editFormPosition)->toBeGreaterThan($tablePosition)
+        ->and($editFormPosition)->toBeLessThan($shiftSettingsPosition);
+
+    $component->set('editName', 'Budi Baru')
+        ->set('editEmail', 'budi.baru@neophoto.test')
+        ->set('editPhone', '081399988877')
+        ->call('saveEdit')
+        ->assertHasNoErrors()
+        ->assertSet('editingId', null)
+        ->assertSet('name', 'Draft karyawan baru')
+        ->assertDispatched('employee-edit-closed')
+        ->assertSee('Budi Baru');
+
+    expect($user->fresh()->name)->toBe('Budi Baru')
+        ->and($user->fresh()->email)->toBe('budi.baru@neophoto.test')
+        ->and($user->fresh()->phone)->toBe('081399988877');
+});
+
+it('hides the employee edit form when editing is canceled', function () {
+    $user = karyawan(['name' => 'Budi']);
+    $component = Livewire::actingAs(User::factory()->create(['outlet' => 'admin']))
+        ->test('attendance.⚡dashboard')
+        ->call('edit', $user->id)
+        ->assertSee('Ubah akun karyawan')
+        ->call('cancelEdit')
+        ->assertSet('editingId', null)
+        ->assertDispatched('employee-edit-closed');
+
+    expect($user->fresh()->name)->toBe('Budi');
 });
 
 it('refuses an outlet that is not open', function () {
@@ -394,6 +467,191 @@ it('stores a second selfie when clocking out', function () {
         ->and($row->clock_out_photo_path)->not->toBe($row->clock_in_photo_path);
 });
 
+it('lets karyawan replace all four photos without changing attendance details', function () {
+    $user = karyawan();
+    $component = absen($user);
+
+    foreach ([
+        [-6.2443, 106.8003],
+        [-6.2444, 106.8004],
+        [-6.2445, 106.8005],
+        [-6.2446, 106.8006],
+    ] as [$lat, $lng]) {
+        $component->call('setPosition', $lat, $lng, 10)
+            ->call('setPhoto', selfieDataUrl())
+            ->call('submit');
+    }
+
+    $row = Attendance::sole();
+    $steps = [
+        'in' => 'Absen 1. Clock In',
+        'break_out' => 'Absen 2. Break Time Out',
+        'break_in' => 'Absen 3. Break Time In',
+        'out' => 'Absen 4. Clock Out',
+    ];
+    $originalTimes = [
+        'clock_in_at' => $row->clock_in_at->format('Y-m-d H:i:s'),
+        'break_out_at' => $row->break_out_at->format('Y-m-d H:i:s'),
+        'break_in_at' => $row->break_in_at->format('Y-m-d H:i:s'),
+        'clock_out_at' => $row->clock_out_at->format('Y-m-d H:i:s'),
+    ];
+    $originalLocations = $row->only([
+        'clock_in_lat', 'clock_in_lng', 'break_out_lat', 'break_out_lng',
+        'break_in_lat', 'break_in_lng', 'clock_out_lat', 'clock_out_lng',
+    ]);
+
+    foreach ($steps as $which => $label) {
+        $oldPath = $row->photoPath($which);
+        $oldUrl = $row->photoUrl($which);
+        Storage::disk('local')->assertExists($oldPath);
+
+        $component->call('startPhotoRetake', $row->id, $which)
+            ->assertSee('Mengganti foto:')
+            ->call('setPhoto', selfieDataUrl())
+            ->call('submit')
+            ->assertSee("Foto {$label} berhasil diperbarui.");
+
+        $row->refresh();
+        $newPath = $row->photoPath($which);
+
+        expect($newPath)->not->toBe($oldPath);
+        expect($row->photoUrl($which))->not->toBe($oldUrl);
+        expect(dirname($newPath))->toBe(dirname($oldPath));
+        Storage::disk('local')->assertExists($newPath);
+        Storage::disk('local')->assertMissing($oldPath);
+    }
+
+    expect($row->clock_in_at->format('Y-m-d H:i:s'))->toBe($originalTimes['clock_in_at'])
+        ->and($row->break_out_at->format('Y-m-d H:i:s'))->toBe($originalTimes['break_out_at'])
+        ->and($row->break_in_at->format('Y-m-d H:i:s'))->toBe($originalTimes['break_in_at'])
+        ->and($row->clock_out_at->format('Y-m-d H:i:s'))->toBe($originalTimes['clock_out_at'])
+        ->and($row->only([
+            'clock_in_lat', 'clock_in_lng', 'break_out_lat', 'break_out_lng',
+            'break_in_lat', 'break_in_lng', 'clock_out_lat', 'clock_out_lng',
+        ]))->toBe($originalLocations)
+        ->and(Attendance::count())->toBe(1);
+
+    $component->assertSee('Ganti foto Absen 1. Clock In')
+        ->assertSee('Ganti foto Absen 2. Break Time Out')
+        ->assertSee('Ganti foto Absen 3. Break Time In')
+        ->assertSee('Ganti foto Absen 4. Clock Out');
+});
+
+it('limits photo retakes to the most recent shift when no shift is open', function () {
+    $user = karyawan();
+    $now = now();
+    $older = Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_at' => $now->copy()->subDays(2),
+        'clock_out_at' => $now->copy()->subDays(2)->addHours(8),
+        'clock_in_photo_path' => 'absen/older-in.jpg',
+    ]);
+    $latest = Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_at' => $now->copy()->subDay(),
+        'clock_out_at' => $now->copy()->subDay()->addHours(8),
+        'clock_in_photo_path' => 'absen/latest-in.jpg',
+    ]);
+    $component = absen($user);
+    $olderButton = "wire:click=\"startPhotoRetake({$older->id}, 'in')\"";
+    $latestButton = "wire:click=\"startPhotoRetake({$latest->id}, 'in')\"";
+
+    $component->assertSee($latestButton, false)
+        ->assertDontSee($olderButton, false)
+        ->call('startPhotoRetake', $older->id, 'in')
+        ->assertSee('Foto absen tidak dapat diubah.')
+        ->call('startPhotoRetake', $latest->id, 'in')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit')
+        ->assertSee('Foto Absen 1. Clock In berhasil diperbarui.');
+
+    expect($older->fresh()->clock_in_photo_path)->toBe('absen/older-in.jpg')
+        ->and($latest->fresh()->clock_in_photo_path)->not->toBe('absen/latest-in.jpg');
+});
+
+it('shows only the open shift photo retakes below the main attendance button', function () {
+    $user = karyawan();
+    $now = now();
+    $older = Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_at' => $now->copy()->subDay(),
+        'clock_out_at' => $now->copy()->subDay()->addHours(8),
+        'clock_in_photo_path' => 'absen/older-in.jpg',
+    ]);
+    $open = Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_at' => $now->copy()->subHours(2),
+        'clock_out_at' => null,
+        'clock_in_photo_path' => 'absen/open-in.jpg',
+    ]);
+    $originalClockInAt = $open->clock_in_at->format('Y-m-d H:i:s');
+    $component = absen($user);
+    $html = $component->html();
+    $submitPosition = strpos($html, 'wire:click="submit"');
+    $openRetakeButton = "wire:click=\"startPhotoRetake({$open->id}, 'in')\"";
+    $openRetakePosition = strpos($html, $openRetakeButton);
+
+    expect($submitPosition)->toBeInt()
+        ->and($openRetakePosition)->toBeInt()
+        ->and($openRetakePosition)->toBeGreaterThan($submitPosition)
+        ->and($html)->not->toContain("startPhotoRetake({$older->id}, 'in')");
+
+    $component->call('startPhotoRetake', $older->id, 'in')
+        ->assertSee('Foto absen tidak dapat diubah.')
+        ->call('startPhotoRetake', $open->id, 'in')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit')
+        ->assertSee('Foto Absen 1. Clock In berhasil diperbarui.');
+
+    expect($open->fresh()->clock_out_at)->toBeNull()
+        ->and($open->fresh()->clock_in_at->format('Y-m-d H:i:s'))->toBe($originalClockInAt);
+});
+
+it('prevents a karyawan from replacing another karyawan photo', function () {
+    $owner = karyawan();
+    $other = karyawan();
+    $oldPath = 'absen/2026/12/clock-in.jpg';
+    Storage::disk('local')->put($oldPath, 'original');
+    $row = Attendance::factory()->create([
+        'user_id' => $owner->id,
+        'clock_in_photo_path' => $oldPath,
+    ]);
+
+    $component = absen($other);
+
+    $component->call('startPhotoRetake', $row->id, 'in')
+        ->assertSee('Foto absen tidak dapat diubah.');
+
+    $component->set('retakeAttendanceId', $row->id)
+        ->set('retakeWhich', 'in')
+        ->call('setPhoto', selfieDataUrl())
+        ->call('submit')
+        ->assertSee('Foto absen tidak dapat diubah.');
+
+    expect(Attendance::count())->toBe(1)
+        ->and($row->fresh()->clock_in_photo_path)->toBe($oldPath);
+    Storage::disk('local')->assertExists($oldPath);
+});
+
+it('keeps the original attendance photo when a retake is invalid', function () {
+    $user = karyawan();
+    $oldPath = 'absen/2026/12/clock-in.jpg';
+    Storage::disk('local')->put($oldPath, 'original');
+    $row = Attendance::factory()->create([
+        'user_id' => $user->id,
+        'clock_in_photo_path' => $oldPath,
+    ]);
+
+    absen($user)
+        ->call('startPhotoRetake', $row->id, 'in')
+        ->call('setPhoto', 'bukan-foto')
+        ->call('submit')
+        ->assertSee('Foto harus berupa JPEG dari kamera');
+
+    expect($row->fresh()->clock_in_photo_path)->toBe($oldPath);
+    Storage::disk('local')->assertExists($oldPath);
+});
+
 it('clears the held photo after a successful absen so the next one needs a fresh shot', function () {
     $component = absen(karyawan())
         ->call('setPhoto', selfieDataUrl())
@@ -428,7 +686,8 @@ it('shows a photo to the karyawan who took it', function () {
     $this->actingAs($user)
         ->get(route('attendance.photo', [$row, 'in']))
         ->assertOk()
-        ->assertHeader('content-type', 'image/jpeg');
+        ->assertHeader('content-type', 'image/jpeg')
+        ->assertHeader('cache-control', 'no-store, private');
 });
 
 it('hides a photo from a different karyawan', function () {
@@ -477,7 +736,7 @@ it('puts photo links in the csv export', function () {
     $csv = $response->streamedContent();
 
     expect($csv)->toContain('Foto Masuk')
-        ->toContain(route('attendance.photo', [Attendance::sole(), 'in']));
+        ->toContain(Attendance::sole()->photoUrl('in'));
 });
 
 // ── Catatan pulang ──────────────────────────────────────────────────────────
