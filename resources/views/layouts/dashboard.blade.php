@@ -18,6 +18,17 @@
     <!-- endinject -->
     <!-- Layout styles -->
     <link rel="stylesheet" href="{{ asset('assets/dashboard/assets/css/style.css') }}">
+    <style>
+      /* Sidebar stays in view while the page scrolls (desktop; on phones it is the template's
+         slide-in menu). Long menus scroll inside it. Icon-only mode keeps its hover pop-outs. */
+      @media (min-width: 992px) {
+        /* The template's overflow:hidden on body and here stops sticky; clip cuts the same without that. */
+        body { overflow-x: clip; overflow-y: visible; }
+        .container-scroller { overflow: clip; }
+        .sidebar { position: sticky; top: 70px; align-self: flex-start; }
+        body:not(.sidebar-icon-only) .sidebar { max-height: calc(100vh - 70px); overflow-y: auto; scrollbar-width: thin; }
+      }
+    </style>
     <!-- End layout styles -->
        
   </head>
