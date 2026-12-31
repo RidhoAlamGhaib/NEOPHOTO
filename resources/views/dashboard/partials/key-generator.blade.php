@@ -14,8 +14,11 @@
                         <div class="col-sm-5 col-lg-4">
                             <label for="print-type" class="form-label">Print type</label>
                             <select id="print-type" name="print_type" class="form-select" @disabled(! $generationTypes)>
+                                <option value="" @selected(old('print_count') !== null && blank(old('print_type')))>
+                                    Kosong: customer pilih layout di booth
+                                </option>
                                 @foreach ($generationTypes as $type)
-                                    <option value="{{ $type }}" @selected(old('print_type', $generationTypes[0] ?? '') === $type)>
+                                    <option value="{{ $type }}" @selected((old('print_count') !== null ? old('print_type') : ($generationTypes[0] ?? '')) === $type)>
                                         {{ $type }}
                                     </option>
                                 @endforeach
@@ -61,6 +64,9 @@
                     @elseif (session('generatedCode'))
                         <div>Code generated and ready to use at the booth:</div>
                         <strong class="fs-4">{{ implode('-', str_split(session('generatedCode'), 3)) }}</strong>
+                        @if (session('generatedEmptyType'))
+                            <div class="small mt-1">Print type kosong: customer pilih layout sendiri di booth.</div>
+                        @endif
                     @endif
                 </div>
 
@@ -72,7 +78,8 @@
                     103: standar 4 foto, bigroom 4 photo<br>
                     104: high angle, yearbook<br>
                     105: standar 6 foto<br>
-                    111: id/visa
+                    111: id/visa<br>
+                    Kosong: tanpa print type, customer pilih layout sendiri di booth
                 </small>
             </div>
         </section>
@@ -131,6 +138,12 @@
                     code.className = 'fs-4';
                     code.textContent = result.code.match(/.{3}/g).join('-');
                     feedback.appendChild(code);
+                    if (result.print_type === null) {
+                        const note = document.createElement('div');
+                        note.className = 'small mt-1';
+                        note.textContent = 'Print type kosong: customer pilih layout sendiri di booth.';
+                        feedback.appendChild(note);
+                    }
                 }
 
                 feedback.hidden = false;

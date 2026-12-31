@@ -162,3 +162,26 @@ test('manual generation rejects invalid print types and counts without creating 
     'zero print count' => [['print_type' => '104', 'print_count' => 0], 'print_count'],
     'count above the limit' => [['print_type' => '104', 'print_count' => 101], 'print_count'],
 ]);
+
+test('an empty print type leaves the layout to the guest at the booth', function () {
+    Product::create(['id' => 1, 'name' => 'Standar 2 Lembar', 'type' => '101', 'price' => '50000']);
+    config(['services.booth.key' => 'test-key']);
+
+    $this->postJson(route('dashboard.key-generator.store'), ['print_type' => '', 'print_count' => 2])
+        ->assertOk()
+        ->assertJson(['print_type' => null]);
+
+    $item = OrderItem::sole();
+    expect($item->printType)->toBeNull()
+        ->and($item->product_id)->toBe(1)
+        ->and((int) $item->printCount)->toBe(2);
+
+    $this->withHeader('X-Api-Key', 'test-key')->postJson('/booth/coupon', ['code' => $item->code])
+        ->assertOk()
+        ->assertJson(['valid' => true, 'print_type' => null, 'print_count' => 2]);
+});
+
+test('the generator offers the empty print type first', function () {
+    $this->get(route('dashboard'))
+        ->assertSeeInOrder(['<option value=""', 'Kosong: customer pilih layout di booth', '<option value="104"'], false);
+});
