@@ -11,6 +11,7 @@
 <body class="bg-light">
     <main class="container py-4">
         @include('dashboard.partials.machine-status')
+        @include('dashboard.partials.cgv-codes')
         @include('dashboard.partials.marketing-insights', ['insights' => $insights])
     </main>
 </body>

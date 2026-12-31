@@ -584,6 +584,9 @@ public function frame($x): void
         {{-- Booths: running, paper left (POST /booth/heartbeat) --}}
         @include('dashboard.partials.machine-status')
 
+        {{-- CGV codes left per site (orders site-...) --}}
+        @include('dashboard.partials.cgv-codes')
+
         @include('dashboard.partials.marketing-insights', ['insights' => $marketingInsights])
 
         @include('dashboard.partials.key-generator', ['generationTypes' => $generationTypes])
