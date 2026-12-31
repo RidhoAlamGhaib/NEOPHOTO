@@ -86,69 +86,46 @@ public function authenticate()
             return $this->redirect(route('store'));
         }
  
-        return back()->withErrors([
-            'email' => 'Akun Tidak Ditemukan!',
-        ]);
+        // Shown on the form itself (back()->withErrors() never reached this Livewire form).
+        $this->addError('email', 'Email/nama atau password salah.');
     }
 };
 ?>
-<section class="vh-100">
-  <div class="container-fluid h-custom">
-    <div class="row d-flex justify-content-center align-items-center h-100">
-      <div class="col-md-9 col-lg-6 col-xl-5">
-        <img src="https://mdbcdn.b-cdn.net/img/Photos/new-templates/bootstrap-login-form/draw2.webp"
-          class="img-fluid" alt="Sample image">
+{{-- Login: a printed photo strip (film on the left, form on the right). Styles in resources/views/login.blade.php. --}}
+<main class="print">
+  <div class="film" aria-hidden="true"><i></i><i></i><i></i><b>NEO PHOTO</b></div>
+  <div class="body">
+    <img class="logo" src="{{ asset('img/logoNeo.png') }}" alt="NEO PHOTO" width="512" height="77">
+    <h1 class="hi">Cheese! Masuk dulu</h1>
+    <p class="sub">Akun kantor atau akun outlet.</p>
+
+    <form wire:submit="authenticate" novalidate>
+      <div class="f-group">
+        <label for="login-id">Email atau nama</label>
+        <input id="login-id" type="text" wire:model="email" placeholder="nama@neophoto.id atau nama pengguna"
+               autocomplete="username" autocapitalize="none" spellcheck="false" autofocus>
       </div>
-      <div class="col-md-8 col-lg-6 col-xl-4 offset-xl-1">
-        <form wire:submit="authenticate()">
-          <!-- Email or name input -->
-          <div data-mdb-input-init class="form-outline mb-4">
-            <label class="form-label fs-3 fw-bold" for="form3Example3">Email atau Nama</label>
-            <input type="text" id="form3Example3" class="form-control form-control-lg" wire:model="email"
-              placeholder="nama@email.com atau nama pengguna" autocomplete="username" />
-              @error('email') <span class="error">{{ $message }}</span> @enderror
-          </div>
 
-          <!-- Password input -->
-          <div data-mdb-input-init class="form-outline mb-3">
-            <label class="form-label fs-3 fw-bold" for="form3Example4">Password</label>
-            <input type="password" id="form3Example4" class="form-control form-control-lg" wire:model="password"
-              placeholder="Password" />
-              @error('password') <span class="error">{{ $message }}</span> @enderror
-          </div>
-          <div class="text-center text-lg-start mt-4 pt-2">
-            <button  type="submit" data-mdb-button-init data-mdb-ripple-init class="btn btn-primary btn-lg"
-              style="padding-left: 2.5rem; padding-right: 2.5rem;">Login</button>
-
-          </div>
-
-        </form>
+      <div class="f-group" x-data="{ show: false }">
+        <label for="login-pw">Password</label>
+        <div class="pw">
+          <input id="login-pw" :type="show ? 'text' : 'password'" type="password" wire:model="password"
+                 placeholder="Password" autocomplete="current-password">
+          <button type="button" class="eye" @click="show = !show" x-text="show ? 'Tutup' : 'Lihat'"
+                  :aria-label="show ? 'Sembunyikan password' : 'Lihat password'">Lihat</button>
+        </div>
       </div>
-    </div>
-  </div>
-  <div
-    class="d-flex flex-column flex-md-row text-center text-md-start justify-content-between py-4 px-4 px-xl-5 bg-primary">
-    <!-- Copyright -->
-    <div class="text-white mb-3 mb-md-0">
-      Copyright © 2020. All rights reserved.
-    </div>
-    <!-- Copyright -->
 
-    <!-- Right -->
-    <div>
-      <a href="#!" class="text-white me-4">
-        <i class="fab fa-facebook-f"></i>
-      </a>
-      <a href="#!" class="text-white me-4">
-        <i class="fab fa-twitter"></i>
-      </a>
-      <a href="#!" class="text-white me-4">
-        <i class="fab fa-google"></i>
-      </a>
-      <a href="#!" class="text-white">
-        <i class="fab fa-linkedin-in"></i>
-      </a>
-    </div>
-    <!-- Right -->
+      @if ($errors->any())
+        <p class="err" role="alert">{{ $errors->first('email') ?: $errors->first('password') }}</p>
+      @endif
+
+      <button type="submit" class="btn" wire:loading.attr="disabled">
+        <span wire:loading.remove wire:target="authenticate">MASUK</span>
+        <span wire:loading wire:target="authenticate">SEBENTAR…</span>
+      </button>
+    </form>
+
+    <p class="help">Lupa password? Hubungi superadmin.</p>
   </div>
-</section>
+</main>
