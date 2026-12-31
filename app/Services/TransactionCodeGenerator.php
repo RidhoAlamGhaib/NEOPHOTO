@@ -40,6 +40,37 @@ class TransactionCodeGenerator
     }
 
     /**
+     * Banyak kode sekaligus (Bulk Kode, sampai ribuan): dicek ke order_items.code per
+     * 1000 kode, bukan satu query per kode. Kode yang bentrok diganti lalu dicek lagi.
+     * Tidak pernah diawali 0, supaya tetap utuh waktu dibuka di Excel.
+     *
+     * @return array<int, string>|null null kalau tetap bentrok setelah MAX_ATTEMPTS putaran
+     */
+    public function generateBulk(int $count): ?array
+    {
+        $codes = [];
+        for ($round = 0; $round < self::MAX_ATTEMPTS && count($codes) < $count; $round++) {
+            $fresh = [];
+            while (count($codes) + count($fresh) < $count) {
+                // Never a leading 0: these go out in spreadsheets, and Excel drops it.
+                $code = (string) random_int(100000000, 999999999);
+                if ($code !== self::FREE_CODE && ! isset($codes[$code]) && ! isset($fresh[$code])) {
+                    $fresh[$code] = true;
+                }
+            }
+            foreach (array_chunk(array_keys($fresh), 1000) as $chunk) {
+                $chunk = array_map('strval', $chunk);
+                $taken = OrderItem::whereIn('code', $chunk)->pluck('code')->map(fn ($c): string => (string) $c)->all();
+                foreach (array_diff($chunk, $taken) as $code) {
+                    $codes[$code] = true;
+                }
+            }
+        }
+
+        return count($codes) === $count ? array_map('strval', array_keys($codes)) : null;
+    }
+
+    /**
      * Sekumpulan kode unik, saling beda satu sama lain.
      *
      * @return array<int, string>|null null kalau ada satu pun yang gagal

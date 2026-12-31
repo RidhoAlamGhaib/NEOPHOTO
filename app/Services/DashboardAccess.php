@@ -35,8 +35,8 @@ class DashboardAccess
         'server_status' => ['Lainnya', 'Status server'],
     ];
 
-    /** Only superadmin, never switchable: "Pengguna kantor" and this page itself. */
-    public const SUPERADMIN_ONLY = ['users' => 'Pengguna kantor', 'access' => 'Hak akses dashboard'];
+    /** Only superadmin, never switchable: "Pengguna kantor", "Bulk kode" and this page itself. */
+    public const SUPERADMIN_ONLY = ['users' => 'Pengguna kantor', 'code_batches' => 'Bulk kode', 'access' => 'Hak akses dashboard'];
 
     /** The parts shown on the /dashboard page itself (the rest are their own pages or downloads). */
     public const ON_DASHBOARD = [

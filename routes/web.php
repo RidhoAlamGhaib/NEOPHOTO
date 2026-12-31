@@ -5,6 +5,7 @@ use App\Http\Controllers\BcaQrisController;
 use App\Http\Controllers\BoothController;
 use App\Http\Controllers\BoothRemoteController;
 use App\Http\Controllers\BoothUsageController;
+use App\Http\Controllers\CodeBatchController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerMembershipController;
 use App\Http\Controllers\DashboardAccessController;
@@ -156,12 +157,20 @@ Route::middleware('auth')->group(function (): void {
         ->middleware([EnsureDashboardSection::class.':absensi_export', 'throttle:20,1,absen-export'])
         ->name('attendance.export');
 
-    // Khusus superadmin: akun orang kantor dan siapa lihat apa.
+    // Khusus superadmin: akun orang kantor, bulk kode, dan siapa lihat apa.
     Route::middleware(EnsureDashboardSection::class.':users')->group(function (): void {
         Route::get('/dashboard/pengguna', [OfficeUserController::class, 'index'])->name('office-users.index');
         Route::post('/dashboard/pengguna', [OfficeUserController::class, 'store'])->name('office-users.store');
         Route::put('/dashboard/pengguna/{user}', [OfficeUserController::class, 'update'])->name('office-users.update');
         Route::patch('/dashboard/pengguna/{user}/aktif', [OfficeUserController::class, 'toggle'])->name('office-users.toggle');
+    });
+    Route::middleware(EnsureDashboardSection::class.':code_batches')->group(function (): void {
+        Route::get('/dashboard/bulk-kode', [CodeBatchController::class, 'index'])->name('code-batches.index');
+        Route::post('/dashboard/bulk-kode', [CodeBatchController::class, 'store'])
+            ->middleware('throttle:10,1,bulk-kode')
+            ->name('code-batches.store');
+        Route::get('/dashboard/bulk-kode/{batch}/export', [CodeBatchController::class, 'export'])->name('code-batches.export');
+        Route::delete('/dashboard/bulk-kode/{batch}', [CodeBatchController::class, 'destroy'])->name('code-batches.destroy');
     });
     Route::middleware(EnsureDashboardSection::class.':access')->group(function (): void {
         Route::get('/dashboard/hak-akses', [DashboardAccessController::class, 'index'])->name('dashboard-access.index');

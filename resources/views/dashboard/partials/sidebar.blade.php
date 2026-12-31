@@ -89,6 +89,12 @@
                 <i class="mdi mdi-account-multiple-plus menu-icon"></i>
               </a>
             </li>
+            <li class="nav-item {{ request()->routeIs('code-batches.*') ? 'active' : '' }}">
+              <a class="nav-link" href="{{ route('code-batches.index') }}">
+                <span class="menu-title">Bulk Kode</span>
+                <i class="mdi mdi-ticket-confirmation menu-icon"></i>
+              </a>
+            </li>
             <li class="nav-item {{ request()->routeIs('dashboard-access.*') ? 'active' : '' }}">
               <a class="nav-link" href="{{ route('dashboard-access.index') }}">
                 <span class="menu-title">Hak Akses Dashboard</span>
