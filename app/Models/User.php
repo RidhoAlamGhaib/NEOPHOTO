@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Services\DashboardAccess;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -113,10 +114,34 @@ class User extends Authenticatable
         return ! $this->isKaryawan() && $this->outlet === self::OUTLET_KEY_GENERATOR;
     }
 
-    /** Boleh membuka dashboard absensi: admin, superadmin, marketing, HRD. */
+    /** Boleh membuka dashboard absensi: diatur di "Hak Akses Dashboard" (awalnya admin, superadmin, marketing, HRD). */
     public function canManageAbsensi(): bool
     {
-        return ! $this->isKaryawan() && in_array($this->outlet, self::ABSENSI_OUTLETS, true);
+        return $this->canSee('absensi');
+    }
+
+    public function isSuperadmin(): bool
+    {
+        return ! $this->isKaryawan() && $this->outlet === 'superadmin';
+    }
+
+    /**
+     * Akun orang kantor (admin, superadmin, marketing, HRD, key generator): bukan kasir
+     * outlet dan bukan karyawan absen. Akun yang dinonaktifkan tidak dihitung.
+     */
+    public function isOffice(): bool
+    {
+        return ! $this->isKaryawan()
+            && in_array($this->outlet, self::ROLE_OUTLETS, true)
+            && $this->is_active !== false;
+    }
+
+    /**
+     * Boleh melihat bagian dashboard ini? Lihat App\Services\DashboardAccess::SECTIONS.
+     */
+    public function canSee(string $section): bool
+    {
+        return app(DashboardAccess::class)->allows($this, $section);
     }
 
     /**

@@ -367,9 +367,11 @@ test('marketing users see only marketing insights on the dashboard', function ()
         ->assertDontSee('Periodic sales, orders & visitors')
         ->assertDontSee('Generate code')
         ->assertDontSee('Orders Table')
-        ->assertDontSee('Project Manager')
-        ->assertDontSee('Notifications')
-        ->assertDontSee('Search projects');
+        // The sidebar only lists what marketing may see (Hak Akses Dashboard).
+        ->assertSee('Marketing Insights')
+        ->assertDontSee('Status Server')
+        ->assertDontSee('Pengguna Kantor')
+        ->assertDontSee('Hak Akses Dashboard');
 });
 
 test('admin and superadmin users can access the dashboard', function (string $outlet) {

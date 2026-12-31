@@ -2,18 +2,16 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * The /dashboard page (and its Livewire requests): every office account. What each one sees
+ * on it is set on "Hak Akses Dashboard"; kasir and karyawan accounts never get in.
+ */
 class EnsureDashboardAccess
 {
-    /**
-     * Handle an incoming request.
-     *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
-     */
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
@@ -28,19 +26,7 @@ class EnsureDashboardAccess
             return redirect()->route('absen');
         }
 
-        // HRD cuma pegang absensi, jadi dilempar ke halaman absensi daripada
-        // dibalikin ke form login padahal akunnya sah.
-        if ($user->isHrd()) {
-            return redirect()->route('attendance.dashboard');
-        }
-
-        if ($user->isKeyGenerator()) {
-            return $request->routeIs('dashboard')
-                ? $next($request)
-                : redirect()->route('dashboard');
-        }
-
-        if (! in_array($user->outlet, User::ADMIN_OUTLETS, true)) {
+        if (! $user->isOffice()) {
             return redirect('/login');
         }
 

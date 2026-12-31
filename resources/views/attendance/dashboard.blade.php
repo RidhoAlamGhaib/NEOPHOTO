@@ -34,7 +34,7 @@
         </svg>
         Pantau hari ini
       </a>
-      @unless (auth()->user()?->isHrd())
+      @if (auth()->user() && app(\App\Services\DashboardAccess::class)->seesDashboard(auth()->user()))
       <a class="back" href="{{ route('dashboard') }}">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -42,7 +42,7 @@
         </svg>
         Dashboard
       </a>
-      @endunless
+      @endif
     </div>
   </header>
 

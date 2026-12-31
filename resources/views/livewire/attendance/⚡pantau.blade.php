@@ -9,6 +9,12 @@ use Livewire\Component;
 
 new class extends Component
 {
+    /** Every request of this component: only for who may see "Pantau hari ini" (Hak Akses Dashboard). */
+    public function boot(): void
+    {
+        abort_unless(auth()->user()?->canSee('absensi_monitor'), 403);
+    }
+
     /** Tanggal yang dipantau. Default hari ini, bisa digeser ke hari sebelumnya. */
     public string $tanggal = '';
 
