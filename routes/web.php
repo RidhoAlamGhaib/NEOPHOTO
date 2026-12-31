@@ -7,17 +7,18 @@ use App\Http\Controllers\BoothRemoteController;
 use App\Http\Controllers\BoothUsageController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerMembershipController;
+use App\Http\Controllers\DashboardAccessController;
 use App\Http\Controllers\FrameCatalogController;
 use App\Http\Controllers\KeyGeneratorController;
 use App\Http\Controllers\MachineStatusController;
 use App\Http\Controllers\MemberController;
+use App\Http\Controllers\OfficeUserController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\SoftfileController;
 use App\Http\Middleware\DenyKaryawanAccess;
-use App\Http\Middleware\EnsureAbsensiAccess;
 use App\Http\Middleware\EnsureDashboardAccess;
+use App\Http\Middleware\EnsureDashboardSection;
 use App\Http\Middleware\EnsureKaryawanAccess;
-use App\Http\Middleware\EnsureKeyGeneratorAccess;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -28,16 +29,15 @@ use Illuminate\Support\Facades\Route;
 | 2. Member                guard 'member', buat pelanggan
 | 3. Login kasir dan admin guard 'web'
 | 4. Halaman kasir         butuh login, akun karyawan ditolak
-| 5. Dashboard admin       admin/superadmin/marketing; key-generator hanya panel
+| 5. Dashboard kantor      tiap bagian diatur di "Hak Akses Dashboard"
 | 6. Absensi karyawan      halaman absen dan laporannya
 | 7. Booth                 dipanggil aplikasi booth, bukan browser
 | 8. Remote HP             pelanggan mengendalikan booth dari HP
 | 9. Integrasi BCA         webhook SNAP QRIS
 |
-| Siapa boleh masuk mana diatur tiga middleware:
-|   EnsureDashboardAccess  admin/superadmin/marketing; key-generator hanya panel
-|   EnsureKeyGeneratorAccess admin/superadmin/key-generator untuk POST generator
-|   EnsureAbsensiAccess    admin, superadmin, marketing, hrd
+| Siapa boleh masuk mana diatur middleware ini:
+|   EnsureDashboardAccess  /dashboard: semua akun kantor (isinya per bagian)
+|   EnsureDashboardSection satu bagian dashboard, diatur di /dashboard/hak-akses
 |   DenyKaryawanAccess     wajib login, karyawan ke /absen, hrd ke absensi
 |   EnsureKaryawanAccess   hanya akun karyawan yang masih aktif
 */
@@ -122,36 +122,55 @@ Route::middleware(DenyKaryawanAccess::class)->group(function (): void {
     Route::get('/run', [ProductController::class, 'runcommand']);
 });
 
-// ── 5. Dashboard admin ──────────────────────────────────────────────────────
+// ── 5. Dashboard kantor ─────────────────────────────────────────────────────
 
+// Semua akun kantor masuk ke sini; bagian mana yang tampil diatur per peran dan per
+// orang di "Hak Akses Dashboard" (App\Services\DashboardAccess). Superadmin lihat semua.
 Route::get('/dashboard', [CustomerController::class, 'dashboard'])
     ->middleware(EnsureDashboardAccess::class)
     ->name('dashboard');
 
 Route::post('/dashboard/key-generator', [KeyGeneratorController::class, 'store'])
-    ->middleware(['auth', EnsureKeyGeneratorAccess::class])
+    ->middleware(['auth', EnsureDashboardSection::class.':key_generator'])
     ->name('dashboard.key-generator.store');
 
-Route::middleware(['auth', EnsureDashboardAccess::class])->group(function (): void {
+Route::middleware('auth')->group(function (): void {
     Route::get('/dashboard/export-orders', [CustomerController::class, 'export'])
+        ->middleware(EnsureDashboardSection::class.':export_orders')
         ->name('orders.export');
     Route::get('/dashboard/export-code-usage', [BoothUsageController::class, 'export'])
+        ->middleware(EnsureDashboardSection::class.':export_code_usage')
         ->name('booth-usage.export');
     Route::get('/dashboard/frames-check', [FrameCatalogController::class, 'check'])
-        ->middleware('throttle:20,1,frames-check')
+        ->middleware([EnsureDashboardSection::class.':frames_check', 'throttle:20,1,frames-check'])
         ->name('frames.check');
-});
 
-// Absensi dipegang admin dan HRD, jadi penjaganya sendiri: HRD tidak lolos
-// EnsureDashboardAccess karena dia tidak pegang penjualan.
-Route::middleware(['auth', EnsureAbsensiAccess::class])->group(function (): void {
+    // Absensi dipegang admin dan HRD (awalnya juga marketing).
     Route::get('/dashboard/absensi', [AttendanceController::class, 'index'])
+        ->middleware(EnsureDashboardSection::class.':absensi')
         ->name('attendance.dashboard');
     Route::get('/dashboard/absensi/pantau', [AttendanceController::class, 'monitor'])
+        ->middleware(EnsureDashboardSection::class.':absensi_monitor')
         ->name('attendance.monitor');
     Route::get('/dashboard/absensi/export', [AttendanceController::class, 'export'])
-        ->middleware('throttle:20,1,absen-export')
+        ->middleware([EnsureDashboardSection::class.':absensi_export', 'throttle:20,1,absen-export'])
         ->name('attendance.export');
+
+    // Khusus superadmin: akun orang kantor dan siapa lihat apa.
+    Route::middleware(EnsureDashboardSection::class.':users')->group(function (): void {
+        Route::get('/dashboard/pengguna', [OfficeUserController::class, 'index'])->name('office-users.index');
+        Route::post('/dashboard/pengguna', [OfficeUserController::class, 'store'])->name('office-users.store');
+        Route::put('/dashboard/pengguna/{user}', [OfficeUserController::class, 'update'])->name('office-users.update');
+        Route::patch('/dashboard/pengguna/{user}/aktif', [OfficeUserController::class, 'toggle'])->name('office-users.toggle');
+    });
+    Route::middleware(EnsureDashboardSection::class.':access')->group(function (): void {
+        Route::get('/dashboard/hak-akses', [DashboardAccessController::class, 'index'])->name('dashboard-access.index');
+        Route::put('/dashboard/hak-akses', [DashboardAccessController::class, 'update'])->name('dashboard-access.update');
+        Route::post('/dashboard/hak-akses/orang', [DashboardAccessController::class, 'storeException'])->name('dashboard-access.exceptions.store');
+        Route::delete('/dashboard/hak-akses/orang/{exception}', [DashboardAccessController::class, 'destroyException'])
+            ->whereNumber('exception')
+            ->name('dashboard-access.exceptions.destroy');
+    });
 });
 
 // ── 6. Absensi karyawan ─────────────────────────────────────────────────────

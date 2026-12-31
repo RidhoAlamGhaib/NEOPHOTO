@@ -7,6 +7,7 @@ use App\Http\Requests\UpdatecustomerRequest;
 use App\Models\customer;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Services\DashboardAccess;
 use App\Services\GoogleSheetsService;
 use App\Services\ManualCodeGenerationService;
 use App\Services\MarketingDashboardAnalytics;
@@ -131,27 +132,37 @@ class CustomerController extends Controller
         return view('login');
     }
 
+    /**
+     * The dashboard of every office account: one page, the parts on it set per role and
+     * person on "Hak Akses Dashboard". Marketing insights are only worked out for who sees them.
+     */
     public function dashboard(
         Request $request,
         MarketingDashboardAnalytics $analytics,
         ManualCodeGenerationService $manualCodeGeneration,
+        DashboardAccess $access,
     ): View|RedirectResponse {
-        if ($request->user()->outlet === 'marketing') {
+        $user = $request->user();
+
+        if (! $access->seesDashboard($user)) {
+            // Nothing on this page for them (HRD by default): straight to the page they have.
+            return $user->canManageAbsensi()
+                ? redirect()->route('attendance.dashboard')
+                : view('dashboard.nothing');
+        }
+
+        $insights = [];
+        if ($user->canSee('marketing_insights')) {
             $validated = $request->validate([
                 'period' => ['sometimes', Rule::in(['daily', 'weekly', 'monthly', '3months', '6months', 'all'])],
                 'outlet' => ['sometimes', Rule::in(array_merge(['all'], $analytics->outletOptions()))],
             ]);
-
-            return view('dashboard.marketing', [
-                'insights' => $analytics->getInsights(
-                    $validated['period'] ?? 'weekly',
-                    $validated['outlet'] ?? 'all',
-                ),
-            ]);
+            $insights = $analytics->getInsights($validated['period'] ?? 'weekly', $validated['outlet'] ?? 'all');
         }
 
         return view('dashboard.index', [
-            'generationTypes' => $manualCodeGeneration->eligiblePrintTypes(),
+            'generationTypes' => $user->canSee('key_generator') ? $manualCodeGeneration->eligiblePrintTypes() : [],
+            'insights' => $insights,
         ]);
     }
 

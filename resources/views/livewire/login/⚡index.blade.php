@@ -53,6 +53,15 @@ public function authenticate()
             ]);
         }
  
+        // Akun kantor yang dinonaktifkan superadmin (Pengguna Kantor) tidak boleh masuk lagi.
+        // Karyawan nonaktif sudah ditolak di halaman absen (EnsureKaryawanAccess).
+        if ($authenticated && Auth::user()->is_active === false && ! Auth::user()->isKaryawan()) {
+            Auth::logout();
+            $this->addError('email', 'Akun ini sudah dinonaktifkan. Hubungi superadmin.');
+
+            return;
+        }
+
         if ($authenticated) {
             session()->regenerate();
 

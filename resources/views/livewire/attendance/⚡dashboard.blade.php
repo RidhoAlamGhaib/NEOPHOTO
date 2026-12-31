@@ -53,6 +53,15 @@ new class extends Component
 
     public string $flash = '';
 
+    /**
+     * Every request of this component (also the later Livewire calls): only for who may see
+     * the attendance report, as set on "Hak Akses Dashboard".
+     */
+    public function boot(): void
+    {
+        abort_unless(auth()->user()?->canManageAbsensi(), 403);
+    }
+
     public function mount(): void
     {
         $this->from = Carbon::now()->startOfMonth()->format('Y-m-d');

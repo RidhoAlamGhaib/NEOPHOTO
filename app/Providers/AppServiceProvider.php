@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Http\Middleware\EnsureDashboardAccess;
+use App\Services\DashboardAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Who-sees-what is read once per request (also under Octane: scoped, not singleton).
+        $this->app->scoped(DashboardAccess::class);
     }
 
     /**

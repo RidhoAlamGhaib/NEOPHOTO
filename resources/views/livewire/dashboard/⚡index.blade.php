@@ -52,6 +52,8 @@ new class extends Component
     ];
     public function exportOrdersExcel(): \Symfony\Component\HttpFoundation\StreamedResponse
     {
+        abort_unless($this->allowed('export_orders'), 403);
+
         $query = Order::with([
             'customer:id,name,telp',
             'promo:id,nama',
@@ -116,19 +118,27 @@ new class extends Component
 
     // ── Lifecycle ──────────────────────────────────────────────────────────────
 
-    public function mount(Request $request, MarketingDashboardAnalytics $analytics): void
+    /**
+     * The marketing insights come from CustomerController::dashboard (only for who sees them).
+     * Every other part is loaded only when this account may see it ("Hak Akses Dashboard"):
+     * public properties are sent to the browser, so data that is not shown is not loaded either.
+     */
+    public function mount(MarketingDashboardAnalytics $analytics, array $marketingInsights = []): void
     {
-        $validated = $request->validate([
-            'period' => ['sometimes', Rule::in(['daily', 'weekly', 'monthly', '3months', '6months', 'all'])],
-            'outlet' => ['sometimes', Rule::in(array_merge(['all'], $analytics->outletOptions()))],
-        ]);
-        $this->marketingInsights = $analytics->getInsights(
-            $validated['period'] ?? 'weekly',
-            $validated['outlet'] ?? 'all',
-        );
+        $this->marketingInsights = $marketingInsights === [] && $this->allowed('marketing_insights')
+            ? $analytics->getInsights('weekly', 'all')
+            : $marketingInsights;
+        if (! $this->allowed('server_status')) {
+            $this->servers = [];
+        }
 
         $this->computeSummary();
         $this->loadData();
+    }
+
+    private function allowed(string $section): bool
+    {
+        return (bool) auth()->user()?->canSee($section);
     }
 
     public function updatedSearchCustomer(): void { $this->resetPage(); $this->loadData(); $this->computeSummary(); }
@@ -180,6 +190,10 @@ new class extends Component
 
     public function computeSummary(): void
     {
+        if (! $this->allowed('sales_summary')) {
+            return;
+        }
+
         if ($this->period === 'all') {
         // For "all", just compute totals without growth comparison
         $cur = Order::where('status', 'paid')
@@ -220,6 +234,8 @@ new class extends Component
 
     public function getOrdersTableProperty()
     {
+        abort_unless($this->allowed('orders_table'), 403);
+
         $query = Order::with([
             'customer:id,name,telp',
             'promo:id,nama',
@@ -250,6 +266,10 @@ new class extends Component
 
     public function loadData(): void
     {
+        if (! $this->allowed('customer_outlet')) {
+            return;
+        }
+
         $adminOutlet   = auth()->user()->outlet;
         [$start, $end] = $this->getSummaryRange();
 
@@ -353,6 +373,8 @@ new class extends Component
      */
     public function exportMatrix(): array
     {
+        abort_unless($this->allowed('customer_outlet'), 403);
+
         $byOutlet = [];
         foreach ($this->rows as $outletRow) {
             foreach ($outletRow['days'] as $day) {
@@ -429,6 +451,8 @@ new class extends Component
 
     public function updateFrame(): void
 {
+    abort_unless($this->allowed('server_status'), 403);
+
     foreach ($this->servers as $key => $server) {
         try {
             $res = Http::timeout(10)->get($server['update']);
@@ -451,6 +475,8 @@ new class extends Component
 }
 public function frame($x): void
 {
+    abort_unless($this->allowed('server_status'), 403);
+
      foreach (collect($this->servers)->where('update', $x) as $key => $server) {
         try {
             $res = Http::timeout(10)->get($server['update']);
@@ -474,6 +500,8 @@ public function frame($x): void
 }
     public function checkAll(): void
 {
+    abort_unless($this->allowed('server_status'), 403);
+
     foreach ($this->servers as $key => $server) {
         try {
             $res = Http::timeout(10)->get($server['url']);
@@ -500,6 +528,8 @@ public function frame($x): void
 
     public function regenerate($id): void
     {
+        abort_unless($this->allowed('orders_table'), 403);
+
         $item = OrderItem::find($id);
         if (!$item) {
             $this->generationMessages[$id] = 'Order item not found.';
@@ -581,17 +611,31 @@ public function frame($x): void
             </nav>
         </div>
 
+        {{-- Each part only for who may see it (Hak Akses Dashboard); the ids are the sidebar links. --}}
+        @php
+            $me = auth()->user();
+        @endphp
+
         {{-- Booths: running, paper left (POST /booth/heartbeat) --}}
-        @include('dashboard.partials.machine-status')
+        @if ($me->canSee('machines'))
+        <div id="kondisi-mesin">@include('dashboard.partials.machine-status')</div>
+        @endif
 
         {{-- CGV codes left per site (orders site-...) --}}
-        @include('dashboard.partials.cgv-codes')
+        @if ($me->canSee('cgv_codes'))
+        <div id="sisa-kode-cgv">@include('dashboard.partials.cgv-codes')</div>
+        @endif
 
-        @include('dashboard.partials.marketing-insights', ['insights' => $marketingInsights])
+        @if ($me->canSee('marketing_insights'))
+        <div id="marketing-insights">@include('dashboard.partials.marketing-insights', ['insights' => $marketingInsights])</div>
+        @endif
 
-        @include('dashboard.partials.key-generator', ['generationTypes' => $generationTypes])
+        @if ($me->canSee('key_generator'))
+        <div id="generate-kode">@include('dashboard.partials.key-generator', ['generationTypes' => $generationTypes])</div>
+        @endif
 
-        <h3 class="page-title mb-3">Periodic sales, orders &amp; visitors</h3>
+        @if ($me->canSee('sales_summary') || $me->canSee('orders_table'))
+        <h3 class="page-title mb-3" id="penjualan">Periodic sales, orders &amp; visitors</h3>
 
         {{-- Period Toggle --}}
         <div class="d-flex align-items-center mb-4 gap-2">
@@ -604,7 +648,10 @@ public function frame($x): void
             @endforeach
         </div>
 
+        @endif
+
         {{-- Summary Cards --}}
+        @if ($me->canSee('sales_summary'))
         <div class="row">
             <div class="col-md-4 stretch-card grid-margin">
                 <div class="card bg-gradient-danger card-img-holder text-white">
@@ -647,7 +694,10 @@ public function frame($x): void
             </div>
         </div>
 
+        @endif
+
         {{-- Orders Table --}}
+        @if ($me->canSee('orders_table'))
         <div class="row">
             <div class="col-12 grid-margin">
                 <div class="card">
@@ -657,11 +707,13 @@ public function frame($x): void
                             <input type="text" wire:model.live.debounce.400ms="searchCustomer"
                                    class="form-control w-auto"
                                    placeholder="Search by customer, outlet, appr code, or item code…" />
+                            @if ($me->canSee('export_orders'))
                             <a href="{{ route('orders.export', ['period' => $period, 'search' => $searchCustomer]) }}"
                                class="btn btn-sm btn-success"
                                onclick="exportOrdersXlsx(event, this.href)">
                                 <i class="mdi mdi-microsoft-excel me-1"></i> Export Excel
                             </a>
+                            @endif
                         </div>
                         <div class="table-responsive">
                             <table class="table table-hover align-middle">
@@ -789,8 +841,11 @@ public function frame($x): void
             </div>
         </div>
 
+        @endif
+
         {{-- Customer Per Hari per Outlet --}}
-        <div class="row">
+        @if ($me->canSee('customer_outlet'))
+        <div class="row" id="customer-outlet">
             <div class="col-12 grid-margin">
                 <div class="card">
                     <div class="card-body">
@@ -921,8 +976,11 @@ public function frame($x): void
             </div>
         </div>
 
+        @endif
+
         {{-- Server Status --}}
-        <div class="row">
+        @if ($me->canSee('server_status'))
+        <div class="row" id="status-server">
             <div class="col-12 grid-margin">
                 <div class="card">
                     <div class="card-body">
@@ -1000,6 +1058,7 @@ public function frame($x): void
             </div>
         </div>
 
+        @endif
     </div>{{-- /.content-wrapper --}}
 
     <footer class="footer">
