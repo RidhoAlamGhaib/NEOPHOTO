@@ -1,5 +1,9 @@
 @php
     // Operational hours: open 10:00 until 22:00 (last open slot is 21:00-22:00)
+    // Counts above narrow bars: 1290 -> "1.3k" so neighbours don't run into each other.
+    $miCompact = fn (int $n): string => $n >= 1000
+        ? rtrim(rtrim(number_format($n / 1000, $n >= 10000 ? 0 : 1), '0'), '.').'k'
+        : (string) $n;
     $openHour = 10;
     $closeHour = 22;
 
@@ -113,7 +117,18 @@
     }
 
     .mi-theme .mi-select-period { min-width: 150px; }
-    .mi-theme .mi-select-outlet { min-width: 170px; max-width: 100%; }
+    .mi-theme .mi-select-outlet { min-width: 170px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Ranked lists: a long name gets "…" instead of pushing the numbers out of the box
+       (Bootstrap has no min-width-0 class; flex items need it to shrink). */
+    .mi-theme .min-width-0,
+    .mi-theme .text-truncate { min-width: 0; }
+
+    @media (max-width: 575.98px) {
+        .mi-theme form[aria-label="Filter marketing insights"] { width: 100%; }
+        .mi-theme .mi-select-period,
+        .mi-theme .mi-select-outlet { flex: 1 1 140px; min-width: 0; }
+    }
 
     /* Filter dropdowns: a little extra padding (right side keeps room for the arrow) */
     .mi-theme .form-select {
@@ -240,6 +255,7 @@
         line-height: 14px;
         color: var(--mi-muted);
         white-space: nowrap;
+        letter-spacing: -.2px;
     }
 
     .mi-theme .mi-track {
@@ -378,7 +394,7 @@
                                         <div class="mi-vc-col {{ $vcFuture ? 'is-future' : '' }} {{ $vcIsToday ? 'is-today' : '' }} {{ $vcBreak }}"
                                              title="{{ $vcDate->format('D, d M Y') }} — {{ $vcFuture ? 'upcoming' : number_format($vcV).' visitors' }}">
                                             @if ($vcShowCounts)
-                                                <span class="mi-vc-count">{{ ! $vcFuture && $vcV > 0 ? number_format($vcV) : '' }}</span>
+                                                <span class="mi-vc-count">{{ ! $vcFuture && $vcV > 0 ? $miCompact($vcV) : '' }}</span>
                                             @endif
                                             <div class="mi-vc-track">
                                                 @if (! $vcFuture)
@@ -445,7 +461,7 @@
                         <div class="mi-chart" role="img" aria-label="Number of paid orders by hour">
                             @foreach ($insights['hourlyOrders'] as $hour => $orderCount)
                                 <div class="mi-col {{ $hour >= $openHour && $hour < $closeHour ? 'is-open' : '' }}" title="{{ sprintf('%02d:00 — %d orders', $hour, $orderCount) }}">
-                                    <span class="mi-count">{{ $orderCount > 0 ? $orderCount : '' }}</span>
+                                    <span class="mi-count">{{ $orderCount > 0 ? $miCompact($orderCount) : '' }}</span>
                                     <div class="mi-track">
                                         <div class="mi-bar {{ in_array($hour, $insights['peakHours'], true) ? 'is-peak' : '' }}" style="height: {{ $orderCount > 0 ? max(5, round(($orderCount / $insights['maxHourlyOrders']) * 100)) : 2 }}%"></div>
                                     </div>
@@ -475,8 +491,8 @@
                             <span class="badge mi-badge">{{ $loop->iteration }}</span>
                             <div class="flex-grow-1 min-width-0">
                                 <div class="d-flex justify-content-between gap-2">
-                                    <span class="text-truncate">{{ $product['name'] }}</span>
-                                    <strong>{{ number_format($product['units_sold']) }}</strong>
+                                    <span class="text-truncate" title="{{ $product['name'] }}">{{ $product['name'] }}</span>
+                                    <strong class="text-nowrap flex-shrink-0">{{ number_format($product['units_sold']) }}</strong>
                                 </div>
                                 <div class="progress mi-progress" role="progressbar" aria-label="{{ $product['name'] }} units sold" aria-valuenow="{{ $product['units_sold'] }}" aria-valuemin="0" aria-valuemax="{{ $insights['maxProductUnits'] }}">
                                     <div class="progress-bar" style="width: {{ max(3, round(($product['units_sold'] / $insights['maxProductUnits']) * 100)) }}%"></div>
@@ -542,7 +558,7 @@
                             <span class="badge mi-badge">{{ $loop->iteration }}</span>
                             <div class="flex-grow-1 min-width-0">
                                 <div class="d-flex justify-content-between gap-2">
-                                    <span class="text-truncate" style="min-width: 0">{{ $layout['name'] }}</span>
+                                    <span class="text-truncate" style="min-width: 0" title="{{ $layout['name'] }}">{{ $layout['name'] }}</span>
                                     <span class="text-nowrap flex-shrink-0"><strong>{{ number_format($layout['count']) }}</strong> <small class="text-muted">{{ $layout['share'] }}%</small></span>
                                 </div>
                                 <div class="progress mi-progress" role="progressbar" aria-label="{{ $layout['name'] }} sessions" aria-valuenow="{{ $layout['count'] }}" aria-valuemin="0" aria-valuemax="{{ $maxLayout }}">

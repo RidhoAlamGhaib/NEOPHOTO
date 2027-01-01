@@ -39,7 +39,21 @@ class ManualCodeGenerationService
             ->first();
     }
 
-    public function generate(User $user, Product $product, int $printCount): ?string
+    /**
+     * The product an empty print type is stored under (order_items.product_id may not be
+     * empty): the standard one, the lowest eligible type. The guest still picks the layout.
+     */
+    public function productForEmptyPrintType(): ?Product
+    {
+        $type = $this->eligiblePrintTypes()[0] ?? null;
+
+        return $type === null ? null : $this->productForPrintType($type);
+    }
+
+    /**
+     * @param  bool  $emptyPrintType  no printType: the guest picks the layout at the booth
+     */
+    public function generate(User $user, Product $product, int $printCount, bool $emptyPrintType = false): ?string
     {
         $code = $this->codeGenerator->generate();
 
@@ -47,7 +61,7 @@ class ManualCodeGenerationService
             return null;
         }
 
-        DB::transaction(function () use ($user, $product, $printCount, $code): void {
+        DB::transaction(function () use ($user, $product, $printCount, $code, $emptyPrintType): void {
             $orderId = DB::table('orders')->insertGetId([
                 'customer_id' => $this->manualCodeCustomerId(),
                 'status' => self::MANUAL_ORDER_STATUS,
@@ -61,7 +75,7 @@ class ManualCodeGenerationService
             DB::table('order_items')->insert([
                 'order_id' => $orderId,
                 'product_id' => $product->id,
-                'printType' => (string) $product->type,
+                'printType' => $emptyPrintType ? null : (string) $product->type,
                 'printCount' => $printCount,
                 'code' => $code,
                 'created_at' => now(),

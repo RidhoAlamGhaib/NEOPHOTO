@@ -14,14 +14,18 @@ class KeyGeneratorController extends Controller
     public function store(Request $request, ManualCodeGenerationService $manualCodeGeneration): JsonResponse|RedirectResponse
     {
         $validated = $request->validate([
-            'print_type' => ['required', 'string', Rule::in($manualCodeGeneration->eligiblePrintTypes())],
+            // Empty: no print type, the guest picks the layout at the booth (like CGV codes).
+            'print_type' => ['nullable', 'string', Rule::in($manualCodeGeneration->eligiblePrintTypes())],
             'print_count' => ['required', 'integer', 'min:1', 'max:100'],
         ], [], [
             'print_type' => 'print type',
             'print_count' => 'print count',
         ]);
 
-        $product = $manualCodeGeneration->productForPrintType($validated['print_type']);
+        $emptyPrintType = ($validated['print_type'] ?? null) === null;
+        $product = $emptyPrintType
+            ? $manualCodeGeneration->productForEmptyPrintType()
+            : $manualCodeGeneration->productForPrintType($validated['print_type']);
 
         if ($product === null) {
             if ($request->expectsJson()) {
@@ -39,7 +43,7 @@ class KeyGeneratorController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 403);
 
-        $code = $manualCodeGeneration->generate($user, $product, (int) $validated['print_count']);
+        $code = $manualCodeGeneration->generate($user, $product, (int) $validated['print_count'], $emptyPrintType);
 
         if ($code === null) {
             if ($request->expectsJson()) {
@@ -52,9 +56,9 @@ class KeyGeneratorController extends Controller
         }
 
         if ($request->expectsJson()) {
-            return response()->json(['code' => $code]);
+            return response()->json(['code' => $code, 'print_type' => $emptyPrintType ? null : (string) $product->type]);
         }
 
-        return redirect()->route('dashboard')->with('generatedCode', $code);
+        return redirect()->route('dashboard')->with('generatedCode', $code)->with('generatedEmptyType', $emptyPrintType);
     }
 }
